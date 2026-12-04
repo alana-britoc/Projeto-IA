@@ -54,3 +54,16 @@ def load_split(project, setting="WP", features=FEATURES):
     return {"X_train": X_train, "y_train": y_train,
             "X_test": X_test, "y_test": y_test, "ids_test": ids_test,
             "effort_test": lines.sum(axis=1)}
+
+
+def load_history(project, features=FEATURES):
+    """Treino com todo o historico desde 2011 (#53) e o mesmo teste do WP."""
+    wp = load_split(project, "WP", features)
+    # as pastas 10k a 50k tem o mesmo csv
+    full = pd.read_csv(RAW / project / "50k" / f"{project}_k_feature.csv")
+    n_test = len(wp["y_test"])
+    if list(full["_id"].iloc[-n_test:]) != list(wp["ids_test"]):
+        raise ValueError(f"o histórico de {project} não termina no teste do WP")
+    X_train, y_train, _ = _clean(full.iloc[:-n_test], features)
+    return {"X_train": X_train, "y_train": y_train, "X_test": wp["X_test"],
+            "y_test": wp["y_test"], "n_wp_train": len(wp["y_train"])}
