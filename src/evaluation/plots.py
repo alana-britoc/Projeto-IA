@@ -4,7 +4,7 @@ import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import MultipleLocator  # noqa: E402
+from matplotlib.ticker import MaxNLocator, MultipleLocator  # noqa: E402
 from sklearn.calibration import calibration_curve  # noqa: E402
 
 from src.data.loader import FEATURES, PROJECTS, ROOT, SETTINGS  # noqa: E402
@@ -432,6 +432,69 @@ def plot_learning_curve(res, path=None, highlight=("lapredict", "lightgbm")):
     fig.text(0.01, 0.01, "O treino são sempre os commits mais recentes antes do teste. O último "
              "ponto de cada linha é todo o histórico desde 2011.", color=MUTED, fontsize=8)
     fig.tight_layout(rect=(0, 0.03, 1, 0.9))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+SEARCH_PANELS = {"cv_auc": "AUC na validação − aleatória", "auc": "AUC no teste − aleatória",
+                 "tune_s": "tempo da busca ÷ aleatória"}
+
+
+def _delta(v, _=None):
+    # sem "−0,000" quando a diferenca arredonda pra zero
+    return "0" if round(v, 3) == 0 else _br(v, "+.3f")
+
+
+def plot_search_comparison(res, names, path=None, seed=0):
+    # cada busca contra a aleatoria: um ponto cinza por projeto x cenario e a media em azul
+    path = path or FIGURES_DIR / "buscas.png"
+    pairs = res.groupby(["model", "project", "setting", "search"])[list(SEARCH_PANELS)].mean()
+    models = list(dict.fromkeys(res["model"]))
+    searches = [s for s in names if s != "random" and s in set(res["search"])]
+    rng = np.random.default_rng(seed)
+    fig = plt.figure(figsize=(13, 0.8 + 2.4 * len(models)), facecolor=SURFACE,
+                     layout="constrained")
+    columns = {m: [] for m in SEARCH_PANELS}
+    for sub, model in zip(np.atleast_1d(fig.subfigures(len(models), 1)), models):
+        sub.set_facecolor(SURFACE)
+        n_seeds = res.loc[res["model"] == model, "seed"].nunique()
+        seeds = "seed 0" if n_seeds == 1 else f"média de {n_seeds} seeds"
+        sub.suptitle(f"{MODEL_NAMES.get(model, model)} ({seeds})", x=0.01, ha="left", color=INK,
+                     fontsize=11, fontweight="bold")
+        for ax, (metric, label) in zip(sub.subplots(1, 3), SEARCH_PANELS.items()):
+            _style(ax)
+            wide = pairs[metric].xs(model, level="model").unstack("search")
+            ratio = metric == "tune_s"
+            ref = 1 if ratio else 0
+            ax.axvline(ref, color=AXIS, linewidth=1.2, zorder=1)
+            for y, s in enumerate(searches):
+                d = wide[s] / wide["random"] if ratio else wide[s] - wide["random"]
+                ax.scatter(d, y + rng.uniform(-0.15, 0.15, len(d)), s=18, color=MUTED,
+                           alpha=0.6, linewidths=0, zorder=2)
+                m = d.mean()
+                ax.scatter(m, y, s=80, color=PALETTE[0], edgecolors=SURFACE, linewidths=2,
+                           zorder=3)
+                text = _br(m, ".1f") + "×" if ratio else _delta(m)
+                ax.text(m, y - 0.3, text, ha="center", va="bottom", fontsize=8.5, color=INK_2)
+            ax.set_yticks(range(len(searches)), [names[s] for s in searches])
+            ax.set_ylim(len(searches) - 0.5, -0.7)
+            ax.set_title(label, loc="left", color=INK_2, fontsize=9)
+            ax.xaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10]))
+            ax.xaxis.set_major_formatter((lambda v, _: _br(v, "g") + "×") if ratio else _delta)
+            columns[metric].append(ax)
+    # mesma escala nas linhas de cada coluna
+    for axs in columns.values():
+        lo = min(a.get_xlim()[0] for a in axs)
+        hi = max(a.get_xlim()[1] for a in axs)
+        for a in axs:
+            a.set_xlim(lo, hi)
+    fig.suptitle("Grid, AG e PSO contra a busca aleatória, com o mesmo número de avaliações",
+                 x=0.01, ha="left", color=INK, fontsize=12)
+    fig.supxlabel("Cada ponto cinza é um projeto × cenário (WP e CP). O azul é a média. À direita "
+                  "da linha, a busca teve AUC maior ou demorou mais que a aleatória.", x=0.01,
+                  ha="left", color=MUTED, fontsize=8)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     plt.close(fig)
