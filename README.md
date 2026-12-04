@@ -71,6 +71,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── effort_baseline.py # referência sem modelo das métricas de esforço
 │       ├── compare.py        # comparação final contra o LApredict
 │       ├── feature_importance.py # importância das features nos modelos de árvore
+│       ├── random_split.py   # divisão cronológica × aleatória
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -192,6 +193,14 @@ python -m src.evaluation.feature_importance
 
 Os dois modelos são treinados com os hiperparâmetros da busca (seed 0), e a importância é a queda da AUC no teste quando cada feature é embaralhada. O script também compara o HistGradientBoosting com uma versão que não pode combinar features, para medir quanto as interações ajudam. Gera `results/metrics/importancia_features.csv`, `results/metrics/importancia_interacoes.csv` e `results/figures/importancia_features.png`.
 
+**Comparar a divisão cronológica com uma aleatória** (precisa do dataset):
+
+```bash
+python -m src.evaluation.random_split
+```
+
+O LApredict e o LightGBM são treinados nos 6 projetos (WP, seeds 0 a 4) com os hiperparâmetros da busca, duas vezes: com a divisão do artigo (80% mais antigos para treino e 20% mais recentes para teste) e sorteando os 20% de teste. Gera `results/metrics/divisao_aleatoria.csv` e `results/figures/divisao_aleatoria.png`.
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -255,6 +264,10 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 
 **Métricas de esforço:** revisar do menor commit para o maior, sem modelo nenhum, já dá Popt 0,872. As árvores chegam a 0,883, e o LApredict fica praticamente na referência (0,872).
 
+**Por que a divisão é cronológica:** na prática o modelo sempre prevê commits mais novos que os do treino, e a divisão cronológica é a que mede isso. Com uma divisão aleatória, a AUC do LightGBM sobe de 0,760 para 0,798, e sobe nos 6 projetos (de +0,020 no qt e no platform a +0,098 no gerrit), enquanto a do LApredict fica igual (0,725 e 0,723). A vantagem do LightGBM sobre o LApredict passaria de 0,035 para 0,076, mais que o dobro do ganho real. Commits próximos no tempo se parecem (mesmo autor, mesmos arquivos), e com a divisão aleatória o modelo de árvore encontra esses vizinhos no treino. O LApredict, que só olha o `la`, não tem como aproveitar isso. A divisão aleatória também esconde que a taxa de defeitos muda com o tempo: no gerrit ela é 13,3% no treino e 6,3% no teste. Falessi et al. (2020) chegaram a diferenças de até 0,2 de AUC entre validação cruzada e uma validação que respeita a ordem, e Song e Minku (2023) mostram que nem a divisão cronológica é totalmente realista, porque o rótulo de um commit recente pode mudar quando o defeito for encontrado depois.
+
+![Divisão cronológica × aleatória](results/figures/divisao_aleatoria.png)
+
 As tabelas completas, os testes estatísticos e as limitações estão em [`results/comparacao.md`](results/comparacao.md).
 
 ## Fluxo de desenvolvimento
@@ -272,3 +285,8 @@ Issue → Branch → Commits → Pull Request → Code Review → Approval → M
 ## Referência
 
 Zhengran Zeng, Yuqun Zhang, Haotian Zhang e Lingming Zhang. *Deep Just-in-Time Defect Prediction: How Far Are We?* ISSTA 2021. https://dl.acm.org/doi/10.1145/3460319.3464819
+
+Sobre a divisão cronológica:
+
+- Davide Falessi, Jacky Huang, Likhita Narayana, Jennifer Fong Thai e Burak Turhan. *On the need of preserving order of data when validating within-project defect classifiers.* Empirical Software Engineering, 2020. https://doi.org/10.1007/s10664-020-09868-x
+- Liyan Song e Leandro L. Minku. *A Procedure to Continuously Evaluate Predictive Performance of Just-In-Time Software Defect Prediction Models During Software Development.* IEEE Transactions on Software Engineering, 2023.
