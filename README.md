@@ -71,6 +71,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── effort_baseline.py # referência sem modelo das métricas de esforço
 │       ├── compare.py        # comparação final contra o LApredict
 │       ├── feature_importance.py # importância das features nos modelos de árvore
+│       ├── shap_importance.py # SHAP geral nos modelos de árvore
 │       ├── random_split.py   # divisão cronológica × aleatória
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
@@ -193,6 +194,14 @@ python -m src.evaluation.feature_importance
 
 Os dois modelos são treinados com os hiperparâmetros da busca (seed 0), e a importância é a queda da AUC no teste quando cada feature é embaralhada. O script também compara o HistGradientBoosting com uma versão que não pode combinar features, para medir quanto as interações ajudam. Gera `results/metrics/importancia_features.csv`, `results/metrics/importancia_interacoes.csv` e `results/figures/importancia_features.png`.
 
+**Calcular o SHAP geral** do Random Forest, do HistGradientBoosting e do LightGBM (precisa do dataset e do `importancia_features.csv`):
+
+```bash
+python -m src.evaluation.shap_importance
+```
+
+Os modelos são treinados como no `feature_importance.py` (hiperparâmetros da busca, seed 0, WP e CP), e o SHAP é calculado numa amostra de até 2.000 commits de teste por projeto, porque no Random Forest ele é lento. Gera `results/metrics/shap_features.csv`, com a média do |SHAP| e a direção de cada feature (correlação de Spearman entre o valor da feature e o SHAP: positiva quando valores altos aumentam o risco), `results/metrics/shap_ranking.csv`, com a posição de cada feature no SHAP e na permutação, e `results/figures/shap_beeswarm.png`.
+
 **Comparar a divisão cronológica com uma aleatória** (precisa do dataset):
 
 ```bash
@@ -263,6 +272,10 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 **No cenário realista (WP + CP cronológico):** a vantagem das árvores se mantém em AUC, PR-AUC, Popt e Recall@20%, e em MCC para todas menos o Random Forest. Em F1, nenhum modelo supera o LApredict. Do CP para o CP cronológico, a AUC das árvores cai no máximo 0,005, mesmo com o treino do jdt reduzido a 21%.
 
 **Métricas de esforço:** revisar do menor commit para o maior, sem modelo nenhum, já dá Popt 0,872. As árvores chegam a 0,883, e o LApredict fica praticamente na referência (0,872).
+
+**O que mais pesa no risco (SHAP):** nos três modelos de árvore, o `la` é a feature que mais mexe na previsão, seguido do `fix`. O ranking do SHAP concorda com o da importância por permutação (correlação de Spearman de 0,84 no Random Forest e 0,89 no HistGradientBoosting). As maiores diferenças são o `age`, que sobe no SHAP (3º ou 4º lugar, contra 6º ou 7º na permutação), e o `lt`, que cai (9º, contra 5º). O SHAP também mostra a direção do efeito. Mais linhas adicionadas (`la`, correlação de +0,96 a +0,99 entre o valor da feature e o SHAP), commits que corrigem defeito (`fix`, +0,75) e mais linhas removidas e arquivos alterados (`ld` e `nf`) aumentam o risco. Arquivos alterados há mais tempo (`age`, −0,72 a −0,78) e autores mais experientes (`exp`, cerca de −0,5) diminuem. O `la` liderar até nos modelos que usam as 14 features ajuda a explicar por que o LApredict, só com ele, chega tão perto.
+
+![SHAP no teste do WP](results/figures/shap_beeswarm.png)
 
 **Por que a divisão é cronológica:** na prática o modelo sempre prevê commits mais novos que os do treino, e a divisão cronológica é a que mede isso. Com uma divisão aleatória, a AUC do LightGBM sobe de 0,760 para 0,798, e sobe nos 6 projetos (de +0,020 no qt e no platform a +0,098 no gerrit), enquanto a do LApredict fica igual (0,725 e 0,723). A vantagem do LightGBM sobre o LApredict passaria de 0,035 para 0,076, mais que o dobro do ganho real. Commits próximos no tempo se parecem (mesmo autor, mesmos arquivos), e com a divisão aleatória o modelo de árvore encontra esses vizinhos no treino. O LApredict, que só olha o `la`, não tem como aproveitar isso. A divisão aleatória também esconde que a taxa de defeitos muda com o tempo: no gerrit ela é 13,3% no treino e 6,3% no teste. Falessi et al. (2020) chegaram a diferenças de até 0,2 de AUC entre validação cruzada e uma validação que respeita a ordem, e Song e Minku (2023) mostram que nem a divisão cronológica é totalmente realista, porque o rótulo de um commit recente pode mudar quando o defeito for encontrado depois.
 
