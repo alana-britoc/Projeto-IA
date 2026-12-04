@@ -1,11 +1,12 @@
 # graficos da comparacao final (#7), salvos em results/figures/
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from sklearn.calibration import calibration_curve  # noqa: E402
 
-from src.data.loader import PROJECTS, ROOT, SETTINGS  # noqa: E402
+from src.data.loader import FEATURES, PROJECTS, ROOT, SETTINGS  # noqa: E402
 from src.evaluation.metrics import METRIC_NAMES  # noqa: E402
 
 FIGURES_DIR = ROOT / "results" / "figures"
@@ -229,6 +230,55 @@ def plot_feature_importance(imp, path=None):
     fig.suptitle("Importância por permutação no teste (traço = média dos 6 projetos × WP/CP)",
                  x=0.01, ha="left", color=INK, fontsize=12)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+SHAP_UNITS = {"random_forest": "pontos de probabilidade"}
+SHAP_CMAP = matplotlib.colors.LinearSegmentedColormap.from_list(
+    "shap", [PALETTE[0], "#cfcec6", PALETTE[1]])
+
+
+def _swarm(x, rng, width=0.38, bins=60):
+    # espalha os pontos na vertical conforme a densidade
+    counts, edges = np.histogram(x, bins=bins)
+    dens = counts[np.clip(np.digitize(x, edges[1:-1]), 0, bins - 1)] / counts.max()
+    return rng.uniform(-1, 1, len(x)) * width * np.sqrt(dens)
+
+
+def plot_shap_beeswarm(data, order, path=None, seed=0):
+    """Um painel por modelo: cada ponto e um commit, colorido pelo valor da feature no projeto."""
+    path = path or FIGURES_DIR / "shap_beeswarm.png"
+    models = list(data)
+    rng = np.random.default_rng(seed)
+    n_rows = max(len(order[m]) for m in models)
+    fig, axes = plt.subplots(1, len(models), figsize=(4.4 * len(models) + 1, 0.4 * n_rows + 2),
+                             facecolor=SURFACE, squeeze=False, layout="constrained")
+    for ax, model in zip(axes[0], models):
+        _style(ax)
+        sv, pct = data[model]
+        for y, feature in enumerate(order[model]):
+            j = FEATURES.index(feature)
+            ax.scatter(sv[:, j], y + _swarm(sv[:, j], rng), c=pct[:, j], cmap=SHAP_CMAP,
+                       vmin=0, vmax=1, s=5, linewidths=0, alpha=0.8, zorder=3)
+        ax.axvline(0, color=AXIS, linewidth=1, zorder=1)
+        ax.xaxis.set_major_formatter(lambda v, _: _br(v, "g"))
+        ax.set_yticks(range(len(order[model])), order[model])
+        ax.set_ylim(len(order[model]) - 0.5, -0.5)
+        ax.set_xlabel(f"SHAP ({SHAP_UNITS.get(model, 'log-odds')})", color=INK_2, fontsize=9)
+        ax.set_title(MODEL_NAMES.get(model, model), loc="left", color=INK, fontsize=11,
+                     fontweight="bold")
+    scale = plt.cm.ScalarMappable(cmap=SHAP_CMAP, norm=plt.Normalize(0, 1))
+    cbar = fig.colorbar(scale, ax=axes[0].tolist(), fraction=0.015, pad=0.01, ticks=[0, 1])
+    cbar.ax.set_yticklabels(["baixo", "alto"])
+    cbar.set_label("valor da feature no projeto", color=INK_2, fontsize=9)
+    cbar.outline.set_visible(False)
+    cbar.ax.tick_params(colors=INK_2, labelsize=8, length=0)
+    fig.suptitle("SHAP no teste do WP: cada ponto é um commit, à direita do zero o risco sobe "
+                 "(features em ordem de importância)", x=0.01, ha="left", color=INK,
+                 fontsize=12)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     plt.close(fig)
