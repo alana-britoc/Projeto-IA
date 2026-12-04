@@ -196,7 +196,8 @@ def plot_effect_sizes(tests, baseline="lapredict", path=None, scenario=None):
     return path
 
 
-MODEL_NAMES = {"random_forest": "Random Forest", "hist_gradient_boosting": "HistGradientBoosting"}
+MODEL_NAMES = {"random_forest": "Random Forest", "hist_gradient_boosting": "HistGradientBoosting",
+               "lapredict": "LApredict", "lightgbm": "LightGBM"}
 
 
 def plot_feature_importance(imp, path=None):
@@ -252,6 +253,67 @@ def plot_calibration(y_true, probs, path=None):
     ax.set_title("Calibração do simulador nos 10% finais de cada projeto", loc="left",
                  color=INK, fontsize=11)
     fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+SPLIT_COLORS = {"cronologica": PALETTE[0], "aleatoria": PALETTE[1]}
+SPLIT_NAMES = {"cronologica": "cronológica (como no artigo)", "aleatoria": "aleatória"}
+
+
+def _br(v, fmt=".3f"):
+    return format(v, fmt).replace(".", ",").replace("-", "−")
+
+
+def plot_random_split(res, path=None):
+    # um dumbbell por projeto, da divisao cronologica pra aleatoria, um painel por modelo
+    path = path or FIGURES_DIR / "divisao_aleatoria.png"
+    models = list(dict.fromkeys(res["model"]))
+    projects = [p for p in PROJECTS if p in set(res["project"])]
+    by_project = res.groupby(["model", "divisao", "project"])["auc"].mean()
+    rows = projects + ["média"]
+    fig, axes = plt.subplots(1, len(models), figsize=(5.6 * len(models), 4.8), sharex=True,
+                             facecolor=SURFACE, squeeze=False)
+    for ax, model in zip(axes[0], models):
+        _style(ax)
+        vals = {s: [by_project[(model, s, p)] for p in projects] for s in SPLIT_COLORS}
+        for s in vals:
+            vals[s].append(sum(vals[s]) / len(projects))
+        for y in range(len(rows)):
+            a, b = vals["cronologica"][y], vals["aleatoria"][y]
+            ax.plot([a, b], [y, y], color=AXIS, linewidth=2, solid_capstyle="round", zorder=2)
+            for s in SPLIT_COLORS:
+                ax.scatter(vals[s][y], y, s=70, color=SPLIT_COLORS[s], edgecolors=SURFACE,
+                           linewidths=2, zorder=3, label=SPLIT_NAMES[s] if y == 0 else None)
+        # so a linha da media ganha numero
+        y = len(rows) - 1
+        a, b = vals["cronologica"][y], vals["aleatoria"][y]
+        ax.text(max(a, b) + 0.006, y, f"{_br(a)} → {_br(b)}", ha="left", va="center",
+                fontsize=9, color=INK_2)
+        ax.axhline(y - 0.5, color=GRID, linewidth=1, zorder=1)
+        ax.set_yticks(range(len(rows)), rows)
+        ax.get_yticklabels()[-1].set_fontweight("bold")
+        ax.set_ylim(len(rows) - 0.5, -0.6)
+        ax.set_xlabel("AUC no teste", color=INK_2, fontsize=9)
+        ax.set_title(MODEL_NAMES.get(model, model), loc="left", color=INK, fontsize=11,
+                     fontweight="bold", pad=20)
+        ax.text(0, 1.02, f"aleatória − cronológica: {_br(b - a, '+.3f')} de AUC na média",
+                transform=ax.transAxes, color=INK_2, fontsize=9)
+    lo, hi = res.groupby(["model", "divisao", "project"])["auc"].mean().agg(["min", "max"])
+    axes[0][0].set_xlim(lo - 0.02, hi + 0.04)
+    axes[0][0].xaxis.set_major_formatter(lambda v, _: _br(v, ".2f"))
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper right", frameon=False, ncol=2, fontsize=9,
+               labelcolor=INK_2)
+    n_seeds = res["seed"].nunique()
+    fig.suptitle(f"Divisão cronológica × aleatória no WP (média de {n_seeds} seeds)",
+                 x=0.01, ha="left", color=INK, fontsize=12)
+    fig.text(0.01, 0.01, "Cronológica: treina nos 80% mais antigos e testa nos 20% mais recentes. "
+             "Aleatória: sorteia os 20% de teste. Mesmos hiperparâmetros nas duas.",
+             color=MUTED, fontsize=8)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.93))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     plt.close(fig)
