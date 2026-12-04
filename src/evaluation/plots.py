@@ -3,6 +3,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import MultipleLocator  # noqa: E402
 from sklearn.calibration import calibration_curve  # noqa: E402
 
 from src.data.loader import PROJECTS, ROOT, SETTINGS  # noqa: E402
@@ -197,7 +198,7 @@ def plot_effect_sizes(tests, baseline="lapredict", path=None, scenario=None):
 
 
 MODEL_NAMES = {"random_forest": "Random Forest", "hist_gradient_boosting": "HistGradientBoosting",
-               "lapredict": "LApredict", "lightgbm": "LightGBM"}
+               "lapredict": "LApredict", "lightgbm": "LightGBM", "xgboost": "XGBoost"}
 
 
 def plot_feature_importance(imp, path=None):
@@ -314,6 +315,73 @@ def plot_random_split(res, path=None):
              "Aleatória: sorteia os 20% de teste. Mesmos hiperparâmetros nas duas.",
              color=MUTED, fontsize=8)
     fig.tight_layout(rect=(0, 0.03, 1, 0.93))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def _mil(v, _=None):
+    return _br(v / 1000, "g") + " mil" if v >= 1000 else f"{v:g}"
+
+
+def plot_learning_curve(res, path=None, highlight=("lapredict", "lightgbm")):
+    # com 5 cores as linhas se confundem
+    path = path or FIGURES_DIR / "curva_aprendizado.png"
+    mean = (res.groupby(["project", "model", "treino"])
+            .agg(n=("n_treino", "first"), auc=("auc", "mean")).reset_index())
+    projects = [p for p in PROJECTS if p in set(res["project"])]
+    models = list(dict.fromkeys(res["model"]))
+    colors = model_colors([m for m in highlight if m in models])
+    others = [m for m in models if m not in colors]
+    rows, cols = metric_grid(len(projects))
+    fig, axes = plt.subplots(rows, cols, figsize=(4 * cols, 3.4 * rows), sharex=True,
+                             sharey=True, facecolor=SURFACE, squeeze=False)
+    for ax in axes.flat[len(projects):]:
+        ax.set_visible(False)
+    for i, (ax, project) in enumerate(zip(axes.flat, projects)):
+        _style(ax)
+        ax.grid(axis="y", color=GRID, linewidth=0.8)
+        sub = mean[mean["project"] == project]
+        current = sub.loc[sub["treino"] == "1x", "n"].iloc[0]
+        ax.axvline(current, color=AXIS, linewidth=1, zorder=1)
+        for model in others + list(colors):
+            line = sub[sub["model"] == model].sort_values("n")
+            if model in colors:
+                ax.plot(line["n"], line["auc"], color=colors[model], linewidth=2, marker="o",
+                        markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.5, zorder=3,
+                        label=MODEL_NAMES.get(model, model) if i == 0 else None)
+            else:
+                first = i == 0 and model == others[0]
+                names = ", ".join(MODEL_NAMES.get(m, m) for m in others)
+                ax.plot(line["n"], line["auc"], color=MUTED, linewidth=1.2, alpha=0.6, zorder=2,
+                        label=f"outras árvores ({names})" if first else None)
+        if i == 0:
+            ax.text(current, 1, " treino atual", transform=ax.get_xaxis_transform(), va="top",
+                    fontsize=8, color=INK_2)
+        ax.set_xscale("log")
+        ax.minorticks_off()
+        ax.set_xticks([1000, 3000, 10000, 30000])
+        ax.xaxis.set_major_formatter(_mil)
+        ax.yaxis.set_major_locator(MultipleLocator(0.05))
+        ax.yaxis.set_major_formatter(lambda v, _: _br(v, ".2f"))
+        ax.set_title(project, loc="left", color=INK, fontsize=11, fontweight="bold")
+    for ax in axes[-1]:
+        ax.set_xlabel("commits no treino", color=INK_2, fontsize=9)
+    for ax in axes[:, 0]:
+        ax.set_ylabel("AUC no teste", color=INK_2, fontsize=9)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    # cinza por ultimo na legenda
+    order = sorted(range(len(labels)), key=lambda i: labels[i].startswith("outras"))
+    fig.legend([handles[i] for i in order], [labels[i] for i in order], loc="upper left",
+               bbox_to_anchor=(0.01, 0.94), frameon=False, ncol=len(labels), fontsize=9,
+               labelcolor=INK_2)
+    n_seeds = res["seed"].nunique()
+    fig.suptitle(f"AUC no teste do WP com mais ou menos histórico no treino (média de {n_seeds} "
+                 "seeds)", x=0.01, ha="left", color=INK, fontsize=12)
+    fig.text(0.01, 0.01, "O treino são sempre os commits mais recentes antes do teste. O último "
+             "ponto de cada linha é todo o histórico desde 2011.", color=MUTED, fontsize=8)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.9))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     plt.close(fig)
