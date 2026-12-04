@@ -59,3 +59,27 @@ def test_cp_crono_so_treina_com_commits_anteriores_ao_teste(raw):
 
 def test_cenarios_disponiveis():
     assert loader.SETTINGS == ["WP", "CP", "CP_crono"]
+
+
+def _historico(raw, antigos):
+    (raw / "qt" / "50k").mkdir()
+    df = pd.concat([antigos, pd.read_csv(raw / "qt" / "qt_k_feature.csv")])
+    df.to_csv(raw / "qt" / "50k" / "qt_k_feature.csv", index=False)
+
+
+def test_historico_junta_os_commits_antigos_e_mantem_o_teste(raw):
+    _historico(raw, _commits(5, -5, 0.0))
+    d = loader.load_history("qt")
+    wp = loader.load_split("qt", "WP")
+    assert len(d["y_train"]) == 5 + 8
+    assert d["n_wp_train"] == 8
+    assert np.array_equal(d["X_test"], wp["X_test"])
+    assert np.array_equal(d["X_train"][-8:], wp["X_train"])
+
+
+def test_historico_que_nao_termina_no_teste_da_erro(raw):
+    _historico(raw, _commits(5, -5, 0.0))
+    df = pd.read_csv(raw / "qt" / "50k" / "qt_k_feature.csv").iloc[:-1]
+    df.to_csv(raw / "qt" / "50k" / "qt_k_feature.csv", index=False)
+    with pytest.raises(ValueError):
+        loader.load_history("qt")
