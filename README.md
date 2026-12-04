@@ -72,6 +72,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── compare.py        # comparação final contra o LApredict
 │       ├── feature_importance.py # importância das features nos modelos de árvore
 │       ├── random_split.py   # divisão cronológica × aleatória
+│       ├── learning_curve.py # curva de aprendizado com o histórico completo
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -201,6 +202,14 @@ python -m src.evaluation.random_split
 
 O LApredict e o LightGBM são treinados nos 6 projetos (WP, seeds 0 a 4) com os hiperparâmetros da busca, duas vezes: com a divisão do artigo (80% mais antigos para treino e 20% mais recentes para teste) e sorteando os 20% de teste. Gera `results/metrics/divisao_aleatoria.csv` e `results/figures/divisao_aleatoria.png`.
 
+**Medir se mais dados de treino ajudam** (precisa do dataset):
+
+```bash
+python -m src.evaluation.learning_curve
+```
+
+O teste é o mesmo do WP, e o treino são os commits mais recentes antes dele, em vários tamanhos: 0,25, 0,5, 1 e 2 vezes o treino atual (quando o histórico chega a isso) e todo o histórico desde 2011, que fica em `data/raw/<projeto>/50k/`. Roda o LApredict e os quatro modelos de árvore com os hiperparâmetros da busca, seeds 0 a 4. Gera `results/metrics/curva_aprendizado.csv` e `results/figures/curva_aprendizado.png`. Com `--n-iter 20`, a busca é refeita em cada tamanho, e o resultado vai para `results/metrics/curva_aprendizado_busca.csv`.
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -267,6 +276,10 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 **Por que a divisão é cronológica:** na prática o modelo sempre prevê commits mais novos que os do treino, e a divisão cronológica é a que mede isso. Com uma divisão aleatória, a AUC do LightGBM sobe de 0,760 para 0,798, e sobe nos 6 projetos (de +0,020 no qt e no platform a +0,098 no gerrit), enquanto a do LApredict fica igual (0,725 e 0,723). A vantagem do LightGBM sobre o LApredict passaria de 0,035 para 0,076, mais que o dobro do ganho real. Commits próximos no tempo se parecem (mesmo autor, mesmos arquivos), e com a divisão aleatória o modelo de árvore encontra esses vizinhos no treino. O LApredict, que só olha o `la`, não tem como aproveitar isso. A divisão aleatória também esconde que a taxa de defeitos muda com o tempo: no gerrit ela é 13,3% no treino e 6,3% no teste. Falessi et al. (2020) chegaram a diferenças de até 0,2 de AUC entre validação cruzada e uma validação que respeita a ordem, e Song e Minku (2023) mostram que nem a divisão cronológica é totalmente realista, porque o rótulo de um commit recente pode mudar quando o defeito for encontrado depois.
 
 ![Divisão cronológica × aleatória](results/figures/divisao_aleatoria.png)
+
+**O tamanho da amostra não limita o resultado:** no mesmo teste do WP, treinar com todo o histórico desde 2011, de 1,9 a 3,3 vezes mais commits que o treino atual, não melhora os modelos de árvore. A AUC média do LightGBM fica em 0,759, contra 0,760 com o treino atual, e com metade do treino já chega a 0,763. Só com um quarto do treino ela cai (0,748). O jdt, o menor projeto, é o único que ganha com mais histórico (+0,016 no LightGBM), e o openstack e o platform perdem (−0,007 e −0,012), porque os commits antigos se parecem menos com os do teste. Refazendo a busca de hiperparâmetros em cada tamanho (LightGBM, seed 0), o histórico todo continua sem ajudar (0,753 contra 0,758). A vantagem do LightGBM sobre o LApredict fica entre +0,023 e +0,038 em todos os tamanhos. O LApredict não muda com o treino, porque com uma feature só a ordem dos commits é a do próprio `la`. O artigo também não viu ganho com mais dados de treino (Finding 6).
+
+![Curva de aprendizado](results/figures/curva_aprendizado.png)
 
 As tabelas completas, os testes estatísticos e as limitações estão em [`results/comparacao.md`](results/comparacao.md).
 

@@ -40,17 +40,20 @@ Cada commit é uma linha, com rótulo `bug` (1 = commit que introduziu defeito, 
 | `raw/<projeto>/<projeto>_k_feature.csv` | Within-project (WP): primeiros 80% dos commits para treino, últimos 20% para teste |
 | `raw/<projeto>/cross/k_train.csv` | Cross-project (CP): commits dos outros cinco projetos |
 | `raw/<projeto>/cross/k_test.csv` | Cross-project (CP): teste, os mesmos 20% finais do WP |
+| `raw/<projeto>/50k/<projeto>_k_feature.csv` | Histórico completo desde 2011, usado na curva de aprendizado (#53). Termina nos mesmos commits de teste do WP |
 
 Os arquivos `.pkl` em `raw/<projeto>/deepjit/` trazem `(ids, labels, msgs, codes)`, com a mensagem e o diff de cada commit já tokenizados.
 
-| Projeto | Commits |
-| --- | --- |
-| qt | 23.912 |
-| openstack | 22.757 |
-| jdt | 3.279 |
-| platform | 11.034 |
-| gerrit | 14.927 |
-| go | 19.009 |
+| Projeto | Commits no WP | Período do WP | Histórico completo |
+| --- | --- | --- | --- |
+| qt | 23.912 | 2014-12 a 2017-12 | 67.879 |
+| openstack | 22.757 | 2015-12 a 2018-12 | 55.279 |
+| jdt | 3.279 | 2014-01 a 2016-12 | 7.773 |
+| platform | 11.034 | 2015-12 a 2018-12 | 31.364 |
+| gerrit | 14.927 | 2015-12 a 2018-12 | 25.081 |
+| go | 19.009 | 2016-01 a 2018-12 | 43.311 |
+
+O CSV do WP é o final do histórico completo, com os mesmos rótulos. As pastas `10k` a `50k` dos autores têm o mesmo `<projeto>_k_feature.csv`.
 
 ## Referência
 
