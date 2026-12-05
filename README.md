@@ -235,6 +235,14 @@ Compara quatro buscas no Random Forest e no LightGBM: a aleatória (`RandomizedS
 
 Os resultados versionados usam as seeds 0 a 4 no LightGBM, com a média das seeds em cada par, e só a seed 0 no Random Forest. Uma seed do Random Forest levou 2h20, e as 5 levariam quase 12 horas.
 
+**Comparar os tratamentos do desbalanceamento** (precisa do dataset):
+
+```bash
+python -m src.evaluation.balance_comparison --seeds 0 1 2 3 4
+```
+
+Compara três opções no LightGBM e no Random Forest: nenhum tratamento, `class_weight="balanced"` e SMOTE, definidas em `src/models/balance.py`. Nos experimentos normais o `class_weight` é uma opção da busca. Aqui ele sai da busca e fica fixo, e o resto é igual ao `run_experiment`: busca aleatória com 20 combinações, limiar nos 20% finais do treino e o mesmo teste, nos 6 projetos, em WP e CP.
+
 **Abrir o painel** no navegador:
 
 ```bash
