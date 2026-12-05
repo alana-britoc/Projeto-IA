@@ -62,6 +62,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
+│   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
 │   └── evaluation/
@@ -76,6 +77,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── random_split.py   # divisão cronológica × aleatória
 │       ├── learning_curve.py # curva de aprendizado com o histórico completo
 │       ├── search_comparison.py # busca aleatória, grid, AG e PSO com o mesmo orçamento
+│       ├── balance_comparison.py # nenhum tratamento, class_weight e SMOTE
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
