@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 from imblearn.pipeline import Pipeline
@@ -7,7 +9,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 from src.data.loader import FEATURES
 from src.evaluation import run_experiment
-from src.models.balance import apply_balance, signed_log1p, smote_pipeline
+from src.models.balance import BALANCES, apply_balance, signed_log1p, smote_pipeline
 from src.models.registry import get_model
 
 FIX = FEATURES.index("fix")
@@ -163,6 +165,21 @@ def test_smote_nao_mexe_na_validacao_nem_no_teste(split_desbalanceado, chamadas,
     # todo fit e com as classes empatadas, ou seja, com exemplos sinteticos
     assert all(media == 0.5 for _, _, media in fits)
     assert fits[-1][1] == 2 * (y[:300] == 0).sum()
+
+
+@pytest.mark.parametrize("balance", BALANCES)
+def test_run_one_com_cada_balanceamento(split_desbalanceado, balance):
+    row = run_experiment.run_one("lightgbm", "qt", "WP", 0, n_iter=2, balance=balance)
+    best = json.loads(row["best_params"])
+    assert not any(k.endswith("class_weight") for k in best)
+    assert all(k.startswith("clf__") for k in best) == (balance == "smote")
+    assert 0 <= row["auc"] <= 1
+    assert -1 <= row["mcc"] <= 1
+
+
+def test_random_forest_com_smote(split_desbalanceado):
+    row = run_experiment.run_one("random_forest", "qt", "WP", 0, n_iter=1, balance="smote")
+    assert 0 <= row["auc"] <= 1
 
 
 def test_smote_com_arvore_de_verdade_preve_os_dois_lados():
