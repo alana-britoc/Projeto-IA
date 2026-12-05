@@ -243,6 +243,8 @@ python -m src.evaluation.balance_comparison --seeds 0 1 2 3 4
 
 Compara três opções no LightGBM e no Random Forest: nenhum tratamento, `class_weight="balanced"` e SMOTE, definidas em `src/models/balance.py`. Nos experimentos normais o `class_weight` é uma opção da busca. Aqui ele sai da busca e fica fixo, e o resto é igual ao `run_experiment`: busca aleatória com 20 combinações, limiar nos 20% finais do treino e o mesmo teste, nos 6 projetos, em WP e CP.
 
+O SMOTE fica num `Pipeline` do `imbalanced-learn`, que só gera exemplos no `fit`. Por isso os folds de validação da busca, o limiar e o teste ficam sem exemplos sintéticos, e um teste confere isso. Antes do SMOTE as features passam por log1p e padronização, porque ele usa distância euclidiana e sem isso o `lt` (milhares de linhas) dominaria o `entrophy` (0 a 1). Para as árvores essas transformações não mudam nada. O `fix` é 0/1, então o pipeline usa o `SMOTENC`, que sorteia uma das categorias em vez de gerar valores como 0,37.
+
 **Abrir o painel** no navegador:
 
 ```bash
