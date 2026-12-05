@@ -442,9 +442,9 @@ SEARCH_PANELS = {"cv_auc": "AUC na validação − aleatória", "auc": "AUC no t
                  "tune_s": "tempo da busca ÷ aleatória"}
 
 
-def _delta(v, _=None):
+def _delta(v, _=None, digits=3):
     # sem "−0,000" quando a diferenca arredonda pra zero
-    return "0" if round(v, 3) == 0 else _br(v, "+.3f")
+    return "0" if round(v, digits) == 0 else _br(v, f"+.{digits}f")
 
 
 def plot_search_comparison(res, names, path=None, seed=0):
@@ -476,7 +476,7 @@ def plot_search_comparison(res, names, path=None, seed=0):
                 m = d.mean()
                 ax.scatter(m, y, s=80, color=PALETTE[0], edgecolors=SURFACE, linewidths=2,
                            zorder=3)
-                text = _br(m, ".1f") + "×" if ratio else _delta(m)
+                text = _br(m, ".1f") + "×" if ratio else _delta(m, digits=4)
                 ax.text(m, y - 0.3, text, ha="center", va="bottom", fontsize=8.5, color=INK_2)
             ax.set_yticks(range(len(searches)), [names[s] for s in searches])
             ax.set_ylim(len(searches) - 0.5, -0.7)

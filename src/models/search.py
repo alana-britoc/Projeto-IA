@@ -5,9 +5,9 @@ nos parametros do modelo. Inteiros e categoricos caem na faixa que corresponde a
 A validacao e a mesma do RandomizedSearchCV: AUC media nos folds do cv
 """
 import numpy as np
-from joblib import Parallel, delayed
 from sklearn.base import clone
 from sklearn.metrics import get_scorer
+from sklearn.utils.parallel import Parallel, delayed
 
 POP = 8
 

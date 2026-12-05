@@ -71,8 +71,10 @@ def summarize(res):
     out = (res.groupby(["model", "search"], sort=False)
            .agg(cv_auc=("cv_auc", "mean"), auc=("auc", "mean"), tune_s=("tune_s", "mean"))
            .reset_index())
-    random = out[out["search"] == "random"].set_index("model")["tune_s"]
-    out["tempo_vs_aleatoria"] = out["tune_s"] / out["model"].map(random)
+    # media da razao em cada par, igual ao grafico
+    t = res.pivot_table(index=["model", "project", "setting"], columns="search", values="tune_s")
+    ratio = t.div(t["random"], axis=0).groupby(level="model").mean()
+    out["tempo_vs_aleatoria"] = [ratio.at[m, s] for m, s in zip(out["model"], out["search"])]
     return out
 
 

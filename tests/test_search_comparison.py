@@ -51,6 +51,17 @@ def test_resumo_com_o_tempo_relativo_a_aleatoria():
     assert summ.loc["grid", "auc"] == pytest.approx(summ.loc["random", "auc"] - 0.05)
 
 
+def test_tempo_relativo_e_a_media_por_par():
+    # par lento nao domina: 2x num par e 1x no outro da 1,5x
+    res = _res()
+    res = res[res["project"].isin(["qt", "go"]) & (res["setting"] == "WP")].copy()
+    res.loc[res["project"] == "go", "tune_s"] = 100.0
+    res.loc[(res["project"] == "qt") & (res["search"] == "random"), "tune_s"] = 10.0
+    res.loc[(res["project"] == "qt") & (res["search"] == "pso"), "tune_s"] = 20.0
+    summ = sc.summarize(res).set_index("search")
+    assert summ.loc["pso", "tempo_vs_aleatoria"] == pytest.approx(1.5)
+
+
 def test_compara_cada_busca_com_a_aleatoria():
     res = pd.concat([_res("lightgbm"), _res("random_forest")])
     tests = sc.compare_to_random(res, "auc")
