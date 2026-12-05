@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from imblearn.pipeline import Pipeline
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.ensemble import RandomForestClassifier
 
@@ -61,6 +62,25 @@ def test_class_weight_sai_da_busca_e_fica_fixo(model_name):
         assert m.get_params()["class_weight"] == esperado
         assert "class_weight" not in p
         assert set(p) == set(params) - {"class_weight"}
+
+
+def test_smote_poe_o_modelo_no_pipeline_e_prefixa_a_busca():
+    _, model, params = get_model("lightgbm", seed=3)
+    m, p = apply_balance(model, params, FEATURES, "smote", seed=3)
+    assert isinstance(m, Pipeline)
+    assert list(m.named_steps) == ["prep", "smote", "clf"]
+    assert m.named_steps["clf"].get_params()["class_weight"] is None
+    assert m.named_steps["smote"].random_state == 3
+    assert set(p) == {f"clf__{k}" for k in params if k != "class_weight"}
+
+
+def test_opcao_invalida_ou_modelo_sem_class_weight():
+    _, model, params = get_model("lightgbm")
+    with pytest.raises(ValueError, match="desconhecido"):
+        apply_balance(model, params, FEATURES, "undersampling")
+    _, model, params = get_model("xgboost")
+    with pytest.raises(ValueError, match="class_weight"):
+        apply_balance(model, params, FEATURES, "smote")
 
 
 def test_log_aceita_negativo_e_preserva_a_ordem():
