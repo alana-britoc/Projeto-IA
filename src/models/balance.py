@@ -4,13 +4,38 @@ Sem opcao (None), o modelo fica como no registry, com o class_weight como opcao 
 Com uma opcao, o class_weight sai da busca e fica fixo.
 """
 import numpy as np
+from imblearn.over_sampling import SMOTENC
+from imblearn.pipeline import Pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 BALANCES = ["nenhum", "class_weight"]
+# o fix e 0/1. O SMOTE normal geraria valores tipo 0,37, o SMOTENC sorteia uma das categorias
+CATEGORICAL = ["fix"]
 
 
 def signed_log1p(X):
     # log1p que aceita negativo, caso algum csv tenha valor estranho
     return np.sign(X) * np.log1p(np.abs(X))
+
+
+def smote_pipeline(model, features, seed):
+    """log1p + padronizacao, SMOTENC e o modelo.
+
+    O SMOTE usa distancia euclidiana, e sem isso o lt (milhares) dominaria o entrophy (0 a 1).
+    As duas transformacoes sao monotonicas, entao pras arvores nao mudam nada.
+    """
+    cat = [i for i, f in enumerate(features) if f in CATEGORICAL]
+    num = [i for i in range(len(features)) if i not in cat]
+    prep = ColumnTransformer([
+        ("num", make_pipeline(FunctionTransformer(signed_log1p), StandardScaler()), num),
+        ("cat", "passthrough", cat),
+    ])
+    # o ColumnTransformer poe as categoricas no fim
+    smote = SMOTENC(categorical_features=list(range(len(num), len(features))),
+                    random_state=seed)
+    return Pipeline([("prep", prep), ("smote", smote), ("clf", model)])
 
 
 def apply_balance(model, params, features, balance, seed=0):
