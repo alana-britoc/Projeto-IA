@@ -3,7 +3,14 @@
 Sem opcao (None), o modelo fica como no registry, com o class_weight como opcao da busca.
 Com uma opcao, o class_weight sai da busca e fica fixo.
 """
+import numpy as np
+
 BALANCES = ["nenhum", "class_weight"]
+
+
+def signed_log1p(X):
+    # log1p que aceita negativo, caso algum csv tenha valor estranho
+    return np.sign(X) * np.log1p(np.abs(X))
 
 
 def apply_balance(model, params, features, balance, seed=0):
