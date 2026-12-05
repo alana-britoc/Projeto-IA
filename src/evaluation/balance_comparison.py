@@ -8,10 +8,13 @@ Uso: python -m src.evaluation.balance_comparison --seeds 0 1 2 3 4
 import pandas as pd
 
 from src.evaluation.compare import METRICS_DIR
+from src.evaluation.metrics import METRIC_NAMES
 from src.evaluation.run_experiment import run_one, save
+from src.models.balance import BALANCES
 
 MODELS = ["lightgbm", "random_forest"]
 SETTINGS = ["WP", "CP"]
+METRICS = list(METRIC_NAMES)
 # commits com defeito: gerrit 11,9%, qt 15%, openstack 26%, platform 36,8%, go 42,8%, jdt 48,9%
 GROUPS = {"desbalanceados": ["gerrit", "qt", "openstack", "platform"],
           "equilibrados": ["go", "jdt"]}
@@ -53,3 +56,26 @@ def load(models, metrics_dir=METRICS_DIR):
     if not files:
         raise FileNotFoundError(f"nenhum balanceamento_*.csv em {metrics_dir}")
     return pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+
+
+def group_of(project):
+    return next(g for g, projects in GROUPS.items() if project in projects)
+
+
+def pair_means(res):
+    # media das seeds em cada par projeto x cenario
+    out = res.groupby(["model", "balance", "project", "setting"], sort=False)[METRICS].mean()
+    out = out.reset_index()
+    out["grupo"] = out["project"].map(group_of)
+    return out
+
+
+def summarize(res):
+    """Media de cada metrica por modelo, balanceamento e grupo de projetos."""
+    pairs = pair_means(res)
+    out = pd.concat([pairs, pairs.assign(grupo="todos")])
+    out = out.groupby(["model", "grupo", "balance"])[METRICS].mean().reset_index()
+    order = {"grupo": list(GROUPS) + ["todos"], "balance": BALANCES, "model": MODELS}
+    for col, values in order.items():
+        out[col] = pd.Categorical(out[col], [v for v in values if v in set(out[col])])
+    return out.sort_values(["model", "grupo", "balance"]).reset_index(drop=True)
