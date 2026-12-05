@@ -61,6 +61,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── preprocessing/        # padronização das features
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
+│   │   ├── search.py          # algoritmo genético e PSO para a busca
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
 │   └── evaluation/
@@ -74,6 +75,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── shap_importance.py # SHAP geral nos modelos de árvore
 │       ├── random_split.py   # divisão cronológica × aleatória
 │       ├── learning_curve.py # curva de aprendizado com o histórico completo
+│       ├── search_comparison.py # busca aleatória, grid, AG e PSO com o mesmo orçamento
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -219,6 +221,18 @@ python -m src.evaluation.learning_curve
 
 O teste é o mesmo do WP, e o treino são os commits mais recentes antes dele, em vários tamanhos: 0,25, 0,5, 1 e 2 vezes o treino atual (quando o histórico chega a isso) e todo o histórico desde 2011, que fica em `data/raw/<projeto>/50k/`. Roda o LApredict e os quatro modelos de árvore com os hiperparâmetros da busca, seeds 0 a 4. Gera `results/metrics/curva_aprendizado.csv` e `results/figures/curva_aprendizado.png`. Com `--n-iter 20`, a busca é refeita em cada tamanho, e o resultado vai para `results/metrics/curva_aprendizado_busca.csv`.
 
+**Comparar as buscas de hiperparâmetros** (precisa do dataset):
+
+```bash
+python -m src.evaluation.search_comparison --models lightgbm --seeds 0 1 2 3 4
+python -m src.evaluation.search_comparison --models random_forest --seeds 0
+python -m src.evaluation.search_comparison --seeds 0
+```
+
+Compara quatro buscas no Random Forest e no LightGBM: a aleatória (`RandomizedSearchCV`, a mesma do `run_experiment`), a grid (`GridSearchCV`), um algoritmo genético e um PSO, os dois últimos em `src/models/search.py`. Todas avaliam 48 combinações, que é o tamanho da grade de cada modelo (chave `grid` no `registry.py`), e validam do mesmo jeito: `TimeSeriesSplit` com 3 folds e AUC nos 80% iniciais do treino. O AG e o PSO avaliam 8 candidatos por geração, em 6 gerações, e começam de pontos sorteados como na busca aleatória. Cada par é um projeto × cenário (WP e CP), e cada busca é comparada com a aleatória pelo Wilcoxon com Holm e pelo Cliff's delta. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe, então o último comando só refaz a análise com os dois modelos. Gera `results/metrics/buscas_<modelo>.csv`, `results/metrics/resumo_buscas.csv`, `results/metrics/testes_buscas.csv` e `results/figures/buscas.png`.
+
+Os resultados versionados usam as seeds 0 a 4 no LightGBM, com a média das seeds em cada par, e só a seed 0 no Random Forest. Uma seed do Random Forest levou 2h20, e as 5 levariam quase 12 horas.
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -293,6 +307,10 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 **O tamanho da amostra não limita o resultado:** no mesmo teste do WP, treinar com todo o histórico desde 2011, de 1,9 a 3,3 vezes mais commits que o treino atual, não melhora os modelos de árvore. A AUC média do LightGBM fica em 0,759, contra 0,760 com o treino atual, e com metade do treino já chega a 0,763. Só com um quarto do treino ela cai (0,748). O jdt, o menor projeto, é o único que ganha com mais histórico (+0,016 no LightGBM), e o openstack e o platform perdem (−0,007 e −0,012), porque os commits antigos se parecem menos com os do teste. Refazendo a busca de hiperparâmetros em cada tamanho (LightGBM, seed 0), o histórico todo continua sem ajudar (0,753 contra 0,758). A vantagem do LightGBM sobre o LApredict fica entre +0,023 e +0,038 em todos os tamanhos. O LApredict não muda com o treino, porque com uma feature só a ordem dos commits é a do próprio `la`. O artigo também não viu ganho com mais dados de treino (Finding 6).
 
 ![Curva de aprendizado](results/figures/curva_aprendizado.png)
+
+**A forma de buscar os hiperparâmetros não muda o resultado:** com o mesmo orçamento de 48 avaliações, nem a grid, nem o algoritmo genético, nem o PSO superam a busca aleatória, no Random Forest ou no LightGBM, na AUC da validação ou na do teste. As médias ficam a menos de 0,004 de AUC da aleatória. O caso mais claro é a grid no LightGBM, que fica abaixo da aleatória na validação nos 12 pares (p = 0,0015 depois do Holm), mas por 0,0017 de mediana, um efeito negligível pelo Cliff's delta (−0,11), e no teste a diferença não é significativa. O PSO no LightGBM ganha da aleatória na validação em 10 dos 12 pares (p = 0,03), também com efeito negligível. O AG e o PSO também não economizam tempo: levam 1,2 vez o tempo da aleatória no LightGBM, e no Random Forest o AG leva 0,8 vez e o PSO 1,1. A grid é a mais lenta no Random Forest (1,5 vez), porque metade da grade tem 500 árvores e metade usa `max_features` 0,5. Como a AUC quase não muda entre as melhores combinações que cada busca encontra, a busca aleatória que o projeto já usa é suficiente.
+
+![Buscas de hiperparâmetros](results/figures/buscas.png)
 
 As tabelas completas, os testes estatísticos e as limitações estão em [`results/comparacao.md`](results/comparacao.md).
 

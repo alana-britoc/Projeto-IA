@@ -8,11 +8,12 @@ import time
 
 import pandas as pd
 from sklearn.base import clone
-from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeriesSplit
 
 from src.data.loader import PROJECTS, ROOT, SETTINGS, load_split
 from src.evaluation.metrics import best_threshold, compute_metrics
 from src.models.registry import MODELS, get_model
+from src.models.search import SEARCHES
 
 OUTPUT_DIR = ROOT / "results" / "metrics"
 
@@ -22,18 +23,29 @@ def output_path(model_name):
     return OUTPUT_DIR / f"experimentos_{model_name}.csv"
 
 
-def tune(model, params, X, y, seed, n_iter):
-    # refit=False pq o run_one treina o modelo final depois
-    search = RandomizedSearchCV(model, params, n_iter=n_iter, scoring="roc_auc",
-                                cv=TimeSeriesSplit(n_splits=3), random_state=seed, n_jobs=-1,
-                                refit=False)
-    search.fit(X, y)
-    best = clone(model).set_params(**search.best_params_)
-    return best, search.best_params_, search.best_score_
+def tune(model, params, X, y, seed, n_iter, search="random"):
+    """Busca aleatoria, grid, AG (ga) ou PSO (pso). Na grid, params e a grade e n_iter nao conta."""
+    cv = TimeSeriesSplit(n_splits=3)
+    if search in SEARCHES:
+        best_params, best_score = SEARCHES[search](model, params, X, y, cv, seed, n_iter)
+    elif search in ("random", "grid"):
+        # refit=False pq o run_one treina o modelo final depois
+        if search == "grid":
+            s = GridSearchCV(model, params, scoring="roc_auc", cv=cv, n_jobs=-1, refit=False)
+        else:
+            s = RandomizedSearchCV(model, params, n_iter=n_iter, scoring="roc_auc", cv=cv,
+                                   random_state=seed, n_jobs=-1, refit=False)
+        s.fit(X, y)
+        best_params, best_score = s.best_params_, s.best_score_
+    else:
+        raise ValueError(f"busca desconhecida: {search}")
+    return clone(model).set_params(**best_params), best_params, best_score
 
 
-def run_one(model_name, project, setting, seed, n_iter=20):
+def run_one(model_name, project, setting, seed, n_iter=20, search="random"):
     features, model, params = get_model(model_name, seed)
+    if search == "grid" and params:
+        params = MODELS[model_name]["grid"]
     d = load_split(project, setting, features)
     X, y = d["X_train"], d["y_train"]
     # os 20% finais do treino ficam so pro limiar, a busca nao olha eles
@@ -42,7 +54,7 @@ def run_one(model_name, project, setting, seed, n_iter=20):
     best_params, cv_auc, tune_s = {}, None, 0.0
     if params and n_iter > 0:
         t0 = time.perf_counter()
-        model, best_params, cv_auc = tune(model, params, X[:cut], y[:cut], seed, n_iter)
+        model, best_params, cv_auc = tune(model, params, X[:cut], y[:cut], seed, n_iter, search)
         tune_s = time.perf_counter() - t0
 
     val_model = clone(model).fit(X[:cut], y[:cut])
@@ -65,14 +77,14 @@ def run_one(model_name, project, setting, seed, n_iter=20):
     return row
 
 
-def save(row):
+def save(row, path=None, keys=("model", "project", "setting", "seed")):
     # salva a cada execucao pra nao perder a grade se parar no meio
-    path = output_path(row["model"])
+    path = path or output_path(row["model"])
     new = pd.DataFrame([row])
     # junta com o que ja tinha rodado antes
     if path.exists():
         old = pd.read_csv(path)
-        keys = ["model", "project", "setting", "seed"]
+        keys = list(keys)
         old = old[~old.set_index(keys).index.isin(new.set_index(keys).index)]
         new = pd.concat([old, new], ignore_index=True)
     # escreve em outro arquivo antes pra nao corromper o csv se cair na escrita

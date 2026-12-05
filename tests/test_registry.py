@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from sklearn.model_selection import ParameterGrid
 
 from src.data.loader import FEATURES
 from src.models.registry import MODELS, get_model
@@ -106,3 +107,14 @@ def test_treina_e_devolve_probabilidade(name):
     prob = model.fit(X, y).predict_proba(X)[:, 1]
     assert prob.shape == (40,)
     assert ((prob >= 0) & (prob <= 1)).all()
+
+
+@pytest.mark.parametrize("name", [m for m in MODELS if "grid" in MODELS[m]])
+def test_grade_tem_48_combinacoes_validas(name):
+    # mesmo orcamento das outras buscas na #48
+    _, model, params = get_model(name)
+    grid = MODELS[name]["grid"]
+    assert set(grid) <= set(params)
+    assert len(ParameterGrid(grid)) == 48
+    for p in grid:
+        assert p in model.get_params()

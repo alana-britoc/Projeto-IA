@@ -1,3 +1,4 @@
+import json
 import sys
 
 import numpy as np
@@ -46,9 +47,9 @@ def test_busca_nao_ve_os_20_porcento_finais_do_treino(output, monkeypatch):
     original = run_experiment.tune
     vistos = []
 
-    def tune_espiao(model, params, X, y, seed, n_iter):
+    def tune_espiao(model, params, X, y, seed, n_iter, search):
         vistos.append(X.copy())
-        return original(model, params, X, y, seed, n_iter)
+        return original(model, params, X, y, seed, n_iter, search)
 
     monkeypatch.setattr(run_experiment, "tune", tune_espiao)
     run_experiment.run_one("lr_jit", "qt", "WP", 0, n_iter=2)
@@ -70,6 +71,48 @@ def test_modelo_final_usa_os_parametros_da_busca(output):
     best, params, _ = run_experiment.tune(model, run_experiment.get_model("lr_jit", 0)[2],
                                           d["X_train"], d["y_train"], 0, 2)
     assert best.get_params()["logisticregression__C"] == params["logisticregression__C"]
+
+
+@pytest.mark.parametrize("search", ["random", "ga", "pso"])
+def test_tune_com_cada_busca(search):
+    _, model, params = run_experiment.get_model("lr_jit", 0)
+    d = fake_split("qt", "WP", ["a", "b"])
+    best, best_params, cv_auc = run_experiment.tune(model, params, d["X_train"], d["y_train"], 0,
+                                                    8, search)
+    assert set(best_params) == {"logisticregression__C"}
+    assert best.get_params()["logisticregression__C"] == best_params["logisticregression__C"]
+    assert 0.5 < cv_auc <= 1
+
+
+def test_tune_grid_testa_a_grade_toda():
+    _, model, _ = run_experiment.get_model("lr_jit", 0)
+    d = fake_split("qt", "WP", ["a", "b"])
+    grade = {"logisticregression__C": [0.001, 1.0]}
+    _, best_params, _ = run_experiment.tune(model, grade, d["X_train"], d["y_train"], 0, 99,
+                                            "grid")
+    assert best_params["logisticregression__C"] in (0.001, 1.0)
+
+
+def test_busca_desconhecida_da_erro():
+    _, model, params = run_experiment.get_model("lr_jit", 0)
+    d = fake_split("qt", "WP", ["a", "b"])
+    with pytest.raises(ValueError):
+        run_experiment.tune(model, params, d["X_train"], d["y_train"], 0, 2, "sa")
+
+
+def test_run_one_grid_usa_a_grade_do_registry(output, monkeypatch):
+    grades = []
+    original = run_experiment.tune
+
+    def tune_espiao(model, params, X, y, seed, n_iter, search):
+        grades.append(params)
+        return original(model, params, X, y, seed, n_iter, search)
+
+    monkeypatch.setattr(run_experiment, "tune", tune_espiao)
+    monkeypatch.setitem(run_experiment.MODELS["lightgbm"], "grid", {"n_estimators": [5, 10]})
+    row = run_experiment.run_one("lightgbm", "qt", "WP", 0, n_iter=2, search="grid")
+    assert grades == [{"n_estimators": [5, 10]}]
+    assert json.loads(row["best_params"])["n_estimators"] in (5, 10)
 
 
 def test_save_junta_e_substitui_a_mesma_execucao(output):
