@@ -1,0 +1,45 @@
+import pandas as pd
+
+from src.data.loader import PROJECTS
+from src.evaluation import balance_comparison as bc
+from src.models.balance import BALANCES
+
+# o SMOTE ganha F1 nos desbalanceados e nao muda nada nos equilibrados
+EFEITO_F1 = {"nenhum": 0.0, "class_weight": 0.0, "smote": 0.05}
+
+
+def _linha(model_name, project, setting, seed, balance):
+    base = 0.7 + 0.001 * PROJECTS.index(project) + (0.0005 if setting == "CP" else 0)
+    ganho = EFEITO_F1[balance] if project in bc.GROUPS["desbalanceados"] else 0.0
+    return {"model": model_name, "project": project, "setting": setting, "seed": seed,
+            "auc": base, "pr_auc": base - 0.3, "f1": base - 0.3 + ganho + seed / 1000,
+            "mcc": base - 0.4 + ganho, "popt": base + 0.1, "recall_20": base - 0.1,
+            "best_params": "{}"}
+
+
+def _res(model_name="lightgbm", seeds=(0,)):
+    return pd.DataFrame([{**_linha(model_name, p, s, seed, b), "balance": b}
+                         for p in PROJECTS for s in bc.SETTINGS for seed in seeds
+                         for b in BALANCES])
+
+
+def test_fora_do_padrao_do_compare(tmp_path):
+    assert bc.output_path("lightgbm", tmp_path).name == "balanceamento_lightgbm.csv"
+
+
+def test_roda_cada_opcao_e_pula_o_que_ja_rodou(tmp_path, monkeypatch):
+    chamadas = []
+
+    def fake_run_one(model_name, project, setting, seed, n_iter, balance):
+        chamadas.append((balance, n_iter))
+        return _linha(model_name, project, setting, seed, balance)
+
+    monkeypatch.setattr(bc, "run_one", fake_run_one)
+    bc.run(["lightgbm"], ["qt"], bc.SETTINGS, [0], BALANCES, metrics_dir=tmp_path)
+    assert sorted(chamadas) == sorted((b, 20) for b in BALANCES for _ in bc.SETTINGS)
+    df = pd.read_csv(tmp_path / "balanceamento_lightgbm.csv")
+    assert sorted(df["balance"]) == sorted(BALANCES * 2)
+    bc.run(["lightgbm"], ["qt"], bc.SETTINGS, [0, 1], BALANCES, metrics_dir=tmp_path)
+    # so a seed 1 e nova
+    assert len(chamadas) == 12
+    assert len(pd.read_csv(tmp_path / "balanceamento_lightgbm.csv")) == 12
