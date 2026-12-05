@@ -1,10 +1,12 @@
 import numpy as np
 import pytest
 from imblearn.pipeline import Pipeline
+from joblib import parallel_config
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.ensemble import RandomForestClassifier
 
 from src.data.loader import FEATURES
+from src.evaluation import run_experiment
 from src.models.balance import apply_balance, signed_log1p, smote_pipeline
 from src.models.registry import get_model
 
@@ -121,6 +123,46 @@ def test_smote_e_reprodutivel_com_a_seed(chamadas):
     c = smote_pipeline(Espiao(), FEATURES, seed=1).fit(X, y).named_steps["clf"].fit_X_
     assert np.array_equal(a, b)
     assert not np.array_equal(a, c)
+
+
+@pytest.fixture
+def split_desbalanceado(monkeypatch):
+    X, y = _dados(n=400)
+
+    def fake_split(project, setting, features):
+        return {"X_train": X[:300], "y_train": y[:300], "X_test": X[300:], "y_test": y[300:],
+                "ids_test": np.arange(100), "effort_test": np.full(100, 10.0)}
+
+    monkeypatch.setattr(run_experiment, "load_split", fake_split)
+    return X, y
+
+
+def test_smote_nao_mexe_na_validacao_nem_no_teste(split_desbalanceado, chamadas, monkeypatch):
+    """No run_one, todo predict_proba (folds da busca, limiar e teste) recebe so commits reais."""
+    _, y = split_desbalanceado
+    monkeypatch.setattr(run_experiment, "get_model",
+                        lambda name, seed: (FEATURES, Espiao(),
+                                            {"alpha": [1.0, 2.0], "class_weight": [None]}))
+    limiares = []
+    original = run_experiment.best_threshold
+    monkeypatch.setattr(run_experiment, "best_threshold",
+                        lambda yv, pv: limiares.append((len(yv), len(pv))) or original(yv, pv))
+
+    # threads em vez de processos, pra busca registrar as chamadas aqui
+    with parallel_config(backend="threading"):
+        row = run_experiment.run_one("espiao", "qt", "WP", 0, n_iter=1, balance="smote")
+
+    # treino 300: busca nos 240 iniciais, limiar nos 60 finais, teste 100
+    assert limiares == [(60, 60)]
+    assert row["n_train"] == 300
+    assert row["n_test"] == 100
+    fits = [c for c in chamadas if c[0] == "fit"]
+    preds = [c[1] for c in chamadas if c[0] == "predict"]
+    # TimeSeriesSplit(3) em 240 commits: folds de validacao com 60 commits cada
+    assert preds == [60, 60, 60, 60, 100]
+    # todo fit e com as classes empatadas, ou seja, com exemplos sinteticos
+    assert all(media == 0.5 for _, _, media in fits)
+    assert fits[-1][1] == 2 * (y[:300] == 0).sum()
 
 
 def test_smote_com_arvore_de_verdade_preve_os_dois_lados():
