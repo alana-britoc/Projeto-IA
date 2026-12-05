@@ -5,8 +5,11 @@ validacao do limiar (20% finais do treino) e mesmo teste do run_experiment.
 
 Uso: python -m src.evaluation.balance_comparison --seeds 0 1 2 3 4
 """
+import argparse
+
 import pandas as pd
 
+from src.data.loader import PROJECTS
 from src.evaluation.compare import METRICS_DIR, verdict
 from src.evaluation.metrics import METRIC_NAMES
 from src.evaluation.run_experiment import run_one, save
@@ -20,6 +23,8 @@ METRICS = list(METRIC_NAMES)
 GROUPS = {"desbalanceados": ["gerrit", "qt", "openstack", "platform"],
           "equilibrados": ["go", "jdt"]}
 KEYS = ["model", "project", "setting", "seed", "balance"]
+SUMMARY = METRICS_DIR / "resumo_balanceamento.csv"
+TESTS = METRICS_DIR / "testes_balanceamento.csv"
 
 
 def output_path(model_name, metrics_dir=METRICS_DIR):
@@ -103,3 +108,33 @@ def compare_to_none(res, metric, groups=("todos", "desbalanceados")):
     out["p_holm"] = out.groupby(["grupo", "model"])["p_value"].transform(holm)
     out["verdict"] = out.apply(verdict, axis=1)
     return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--models", nargs="+", default=MODELS, choices=MODELS)
+    parser.add_argument("--projects", nargs="+", default=PROJECTS, choices=PROJECTS)
+    parser.add_argument("--settings", nargs="+", default=SETTINGS, choices=SETTINGS)
+    parser.add_argument("--seeds", nargs="+", type=int, default=[0])
+    parser.add_argument("--balances", nargs="+", default=BALANCES, choices=BALANCES)
+    parser.add_argument("--n-iter", type=int, default=20,
+                        help="combinações testadas na busca de hiperparâmetros")
+    args = parser.parse_args()
+
+    run(args.models, args.projects, args.settings, args.seeds, args.balances, args.n_iter,
+        METRICS_DIR)
+    res = load(args.models, METRICS_DIR)
+    summ = summarize(res)
+    tests = pd.concat([compare_to_none(res, m) for m in METRICS], ignore_index=True)
+    summ.to_csv(SUMMARY, index=False)
+    tests.to_csv(TESTS, index=False)
+    print("\n" + summ.to_string(index=False, float_format="%.4f"))
+    print("\n" + tests[["metric", "grupo", "model", "balance", "median_diff", "wins", "losses",
+                        "p_holm", "delta", "verdict"]].to_string(index=False,
+                                                                 float_format="%.4f"))
+    print("Salvo em " + ", ".join(str(p) for p in (SUMMARY, TESTS)))
+
+
+if __name__ == "__main__":
+    main()
