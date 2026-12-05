@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from src.data.loader import PROJECTS
 from src.evaluation import balance_comparison as bc
@@ -23,6 +24,13 @@ def _res(model_name="lightgbm", seeds=(0,)):
                          for b in BALANCES])
 
 
+def test_grupos_cobrem_os_seis_projetos():
+    projetos = sum(bc.GROUPS.values(), [])
+    assert sorted(projetos) == sorted(PROJECTS)
+    assert bc.group_of("gerrit") == "desbalanceados"
+    assert bc.group_of("jdt") == "equilibrados"
+
+
 def test_fora_do_padrao_do_compare(tmp_path):
     assert bc.output_path("lightgbm", tmp_path).name == "balanceamento_lightgbm.csv"
 
@@ -43,3 +51,20 @@ def test_roda_cada_opcao_e_pula_o_que_ja_rodou(tmp_path, monkeypatch):
     # so a seed 1 e nova
     assert len(chamadas) == 12
     assert len(pd.read_csv(tmp_path / "balanceamento_lightgbm.csv")) == 12
+
+
+def test_resumo_separa_os_grupos():
+    summ = bc.summarize(_res(seeds=(0, 2)))
+    assert list(summ["grupo"].unique()) == ["desbalanceados", "equilibrados", "todos"]
+    assert list(summ["balance"].unique()) == BALANCES
+    f1 = summ.set_index(["grupo", "balance"])["f1"]
+    assert f1["desbalanceados", "smote"] == pytest.approx(f1["desbalanceados", "nenhum"] + 0.05)
+    assert f1["equilibrados", "smote"] == pytest.approx(f1["equilibrados", "nenhum"])
+    # todos = media dos 12 pares, com 8 desbalanceados e 4 equilibrados
+    assert f1["todos", "smote"] - f1["todos", "nenhum"] == pytest.approx(0.05 * 8 / 12)
+
+
+def test_resumo_usa_a_media_das_seeds():
+    summ = bc.summarize(_res(seeds=(0, 2))).set_index(["grupo", "balance"])
+    um = bc.summarize(_res(seeds=(1,))).set_index(["grupo", "balance"])
+    assert summ["f1"].to_dict() == pytest.approx(um["f1"].to_dict())
