@@ -87,3 +87,16 @@ def test_auc_igual_da_empate():
     tests = bc.compare_to_none(_res(), "auc")
     assert (tests["verdict"] == "empate").all()
     assert (tests["p_value"] == 1).all()
+
+
+def test_main_roda_e_salva_as_tabelas(tmp_path, monkeypatch):
+    monkeypatch.setattr(bc, "run_one",
+                        lambda m, p, s, seed, n, balance: _linha(m, p, s, seed, balance))
+    monkeypatch.setattr(bc, "METRICS_DIR", tmp_path)
+    monkeypatch.setattr(bc, "SUMMARY", tmp_path / "resumo.csv")
+    monkeypatch.setattr(bc, "TESTS", tmp_path / "testes.csv")
+    monkeypatch.setattr("sys.argv", ["balance_comparison", "--models", "lightgbm"])
+    bc.main()
+    assert len(pd.read_csv(tmp_path / "balanceamento_lightgbm.csv")) == len(PROJECTS) * 2 * 3
+    assert len(pd.read_csv(tmp_path / "resumo.csv")) == 3 * 3
+    assert len(pd.read_csv(tmp_path / "testes.csv")) == len(bc.METRICS) * 2 * 2
