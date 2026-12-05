@@ -68,3 +68,22 @@ def test_resumo_usa_a_media_das_seeds():
     summ = bc.summarize(_res(seeds=(0, 2))).set_index(["grupo", "balance"])
     um = bc.summarize(_res(seeds=(1,))).set_index(["grupo", "balance"])
     assert summ["f1"].to_dict() == pytest.approx(um["f1"].to_dict())
+
+
+def test_compara_cada_opcao_com_nenhum_tratamento():
+    res = pd.concat([_res("lightgbm"), _res("random_forest")])
+    tests = bc.compare_to_none(res, "f1")
+    assert len(tests) == 2 * 2 * 2
+    n = tests.groupby("grupo")["n"].unique()
+    assert list(n["todos"]) == [12] and list(n["desbalanceados"]) == [8]
+    v = tests.set_index(["grupo", "model", "balance"])["verdict"]
+    assert v["desbalanceados", "lightgbm", "smote"] == "supera"
+    assert v["desbalanceados", "lightgbm", "class_weight"] == "empate"
+    # nos 12 pares, o SMOTE ganha nos 8 desbalanceados e empata nos 4 equilibrados
+    assert (tests[tests["balance"] == "smote"]["wins"] == 8).all()
+
+
+def test_auc_igual_da_empate():
+    tests = bc.compare_to_none(_res(), "auc")
+    assert (tests["verdict"] == "empate").all()
+    assert (tests["p_value"] == 1).all()
