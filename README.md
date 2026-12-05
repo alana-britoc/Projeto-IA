@@ -245,6 +245,8 @@ Compara três opções no LightGBM e no Random Forest: nenhum tratamento, `class
 
 O SMOTE fica num `Pipeline` do `imbalanced-learn`, que só gera exemplos no `fit`. Por isso os folds de validação da busca, o limiar e o teste ficam sem exemplos sintéticos, e um teste confere isso. Antes do SMOTE as features passam por log1p e padronização, porque ele usa distância euclidiana e sem isso o `lt` (milhares de linhas) dominaria o `entrophy` (0 a 1). Para as árvores essas transformações não mudam nada. O `fix` é 0/1, então o pipeline usa o `SMOTENC`, que sorteia uma das categorias em vez de gerar valores como 0,37.
 
+A tabela separa os projetos desbalanceados (gerrit 11,9% de commits com defeito, qt 15%, openstack 26% e platform 36,8%) dos equilibrados (go 42,8% e jdt 48,9%). O class_weight e o SMOTE são comparados com nenhum tratamento pelo Wilcoxon com Holm e pelo Cliff's delta, nos 12 pares e só nos 8 pares dos desbalanceados. Os equilibrados têm só 4 pares, e com 4 o Wilcoxon nunca chega a p < 0,05, então eles aparecem só na tabela. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/balanceamento_<modelo>.csv`, fora do padrão `experimentos_*.csv` para não entrar como modelo no `compare.py`, `results/metrics/resumo_balanceamento.csv` e `results/metrics/testes_balanceamento.csv`.
+
 **Abrir o painel** no navegador:
 
 ```bash
