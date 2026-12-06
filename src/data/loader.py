@@ -71,6 +71,18 @@ def load_split(project, setting="WP", features=FEATURES):
             "effort_test": lines.sum(axis=1)}
 
 
+def load_timeline(project, features=FEATURES):
+    """Historico completo desde 2011 (#54), em ordem de data, pra cortar em janelas de tempo.
+
+    Retorna X, y, a data de cada commit (UTC) e o esforco (la + ld) pras metricas de esforco.
+    """
+    df = pd.read_csv(RAW / project / "50k" / f"{project}_k_feature.csv")
+    X, y, _ = _clean(df, features)
+    lines, _, _ = _clean(df, ["la", "ld"])
+    dates = pd.to_datetime(df["date"], unit="s", utc=True).dt.tz_localize(None).to_numpy()
+    return {"X": X, "y": y, "dates": dates, "effort": lines.sum(axis=1)}
+
+
 def load_history(project, features=FEATURES):
     """Treino com todo o historico desde 2011 (#53) e o mesmo teste do WP."""
     wp = load_split(project, "WP", features)

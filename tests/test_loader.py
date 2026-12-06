@@ -101,3 +101,22 @@ def test_features_de_tempo_vem_da_data_em_utc(raw):
 def test_rotulo_nao_entra_como_feature(raw, rotulo):
     with pytest.raises(ValueError):
         loader.load_split("qt", "WP", loader.FEATURES + [rotulo])
+
+
+def test_linha_do_tempo_traz_todo_o_historico_com_data_e_esforco(raw):
+    # #54: as janelas de tempo cortam o historico completo pela data
+    _historico(raw, _commits(5, -5, 0.0))
+    d = loader.load_timeline("qt")
+    assert len(d["y"]) == 5 + 10
+    assert d["X"].shape == (15, 14)
+    assert d["dates"][0] == np.datetime64("1969-12-31T23:59:55")
+    assert np.all(np.diff(d["dates"]) > np.timedelta64(0, "s"))
+    assert list(d["effort"][:2]) == [2.0, 2.0]
+
+
+def test_linha_do_tempo_com_so_o_la(raw):
+    _historico(raw, _commits(5, -5, 0.0))
+    d = loader.load_timeline("qt", ["la"])
+    assert d["X"].shape == (15, 1)
+    # o esforco continua sendo la + ld
+    assert d["effort"][-1] == 9 + 2

@@ -1,5 +1,6 @@
 # graficos da comparacao final (#7), salvos em results/figures/
 import matplotlib
+import matplotlib.dates  # noqa: F401
 import numpy as np
 
 matplotlib.use("Agg")
@@ -436,6 +437,69 @@ def plot_learning_curve(res, path=None, highlight=("lapredict", "lightgbm")):
                  "seeds)", x=0.01, ha="left", color=INK, fontsize=12)
     fig.text(0.01, 0.01, "O treino são sempre os commits mais recentes antes do teste. O último "
              "ponto de cada linha é todo o histórico desde 2011.", color=MUTED, fontsize=8)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.9))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def plot_time_windows(res, wp_starts=None, path=None, highlight=("lapredict", "lightgbm"),
+                      metric="auc"):
+    """AUC de cada modelo em cada semestre de teste (#54), um painel por projeto.
+
+    wp_starts: data do primeiro commit de teste do WP de cada projeto, marcada com uma linha.
+    """
+    import pandas as pd
+
+    path = path or FIGURES_DIR / "janelas_auc.png"
+    res = res.assign(meio=pd.to_datetime(res["inicio"]) + pd.DateOffset(months=3))
+    projects = [p for p in PROJECTS if p in set(res["project"])]
+    models = list(dict.fromkeys(res["model"]))
+    colors = model_colors([m for m in highlight if m in models])
+    others = [m for m in models if m not in colors]
+    rows, cols = metric_grid(len(projects))
+    fig, axes = plt.subplots(rows, cols, figsize=(4.6 * cols, 3.4 * rows), sharex=True,
+                             sharey=True, facecolor=SURFACE, squeeze=False)
+    for ax in axes.flat[len(projects):]:
+        ax.set_visible(False)
+    for i, (ax, project) in enumerate(zip(axes.flat, projects)):
+        _style(ax)
+        ax.grid(axis="y", color=GRID, linewidth=0.8)
+        sub = res[res["project"] == project]
+        if wp_starts and project in wp_starts:
+            ax.axvspan(wp_starts[project], sub["meio"].max() + pd.DateOffset(months=3),
+                       color=GRID, alpha=0.45, zorder=0, linewidth=0)
+            if i == 0:
+                ax.text(wp_starts[project], 1, " teste do WP", transform=ax.get_xaxis_transform(),
+                        va="top", fontsize=8, color=INK_2)
+        for model in others + list(colors):
+            line = sub[sub["model"] == model].sort_values("meio")
+            if model in colors:
+                ax.plot(line["meio"], line[metric], color=colors[model], linewidth=2, marker="o",
+                        markersize=5, markeredgecolor=SURFACE, markeredgewidth=1, zorder=3,
+                        label=MODEL_NAMES.get(model, model) if i == 0 else None)
+            else:
+                first = i == 0 and model == others[0]
+                names = ", ".join(MODEL_NAMES.get(m, m) for m in others)
+                ax.plot(line["meio"], line[metric], color=MUTED, linewidth=1.2, alpha=0.6,
+                        zorder=2, label=f"outras árvores ({names})" if first else None)
+        ax.yaxis.set_major_locator(MultipleLocator(0.05))
+        ax.yaxis.set_major_formatter(lambda v, _: _br(v, ".2f"))
+        ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%Y"))
+        ax.set_title(project, loc="left", color=INK, fontsize=11, fontweight="bold")
+    for ax in axes[:, 0]:
+        ax.set_ylabel(f"{METRIC_NAMES[metric]} no semestre", color=INK_2, fontsize=9)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    order = sorted(range(len(labels)), key=lambda i: labels[i].startswith("outras"))
+    fig.legend([handles[i] for i in order], [labels[i] for i in order], loc="upper left",
+               bbox_to_anchor=(0.01, 0.94), frameon=False, ncol=len(labels), fontsize=9,
+               labelcolor=INK_2)
+    fig.suptitle(f"{METRIC_NAMES[metric]} em cada semestre de teste, treinando com todo o "
+                 "histórico anterior", x=0.01, ha="left", color=INK, fontsize=12)
+    fig.text(0.01, 0.01, "Cada ponto é um semestre (jan–jun ou jul–dez). A faixa cinza é o "
+             "período do teste do WP, o único avaliado nos resultados principais.",
+             color=MUTED, fontsize=8)
     fig.tight_layout(rect=(0, 0.03, 1, 0.9))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
