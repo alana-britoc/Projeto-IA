@@ -58,6 +58,8 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── dashboard.py          # dados e gráficos da página de resultados
 │   ├── simulador.py          # página do simulador de commit
 │   ├── data/loader.py        # leitura dos CSVs, divisão WP, CP e CP cronológico e features de tempo
+│   ├── data/apachejit.py     # leitura do ApacheJIT
+│   ├── data/szz.py           # passos do SZZ (referências, diff e blame)
 │   ├── preprocessing/        # padronização das features
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
@@ -86,6 +88,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── bootstrap.py      # intervalo de confiança da diferença de AUC
 │       ├── apachejit_experiment.py # generalização no ApacheJIT
 │       ├── lapredict_robustness.py # LApredict com commits gigantes
+│       ├── szz_go.py         # rótulos do go com outras versões do SZZ
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -305,6 +308,35 @@ python -m src.evaluation.lapredict_robustness
 
 Compara o LApredict original com três versões que só mudam a escala do `la` antes da regressão, definidas em `src/models/lapredict_variants.py`: `log(1 + la)`, o `la` limitado ao percentil 99 do treino (teto) e a posição do `la` entre os commits de treino (posto). Roda as quatro no dataset do artigo (WP, CP e CP cronológico), nas janelas de seis meses e no ApacheJIT, conta em quantos casos o coeficiente do `la` sai negativo e compara cada versão com o original e com o LightGBM pelo Wilcoxon com Holm e pelo Cliff's delta (no dataset do artigo, com os 12 pares WP + CP). Também injeta de 1 a 100 commits gigantes sem defeito (100 mil linhas) no treino do WP de cada projeto, para ver a partir de quantos o modelo inverte. Gera `results/metrics/lapredict_robusto.csv`, `results/metrics/lapredict_robusto_testes.csv` e `results/metrics/lapredict_injecao.csv`.
 
+**Rotular o go com outras versões do SZZ** (precisa do dataset, do `gh` com login e dos clones do go):
+
+```bash
+mkdir clones && cd clones
+git clone https://github.com/golang/go.git
+# subrepositórios que já existiam em 2016-2018 (o projeto go do dataset junta todos eles)
+for r in tools build gofrontend net sys crypto text mobile exp image debug perf protobuf arch \
+         oauth2 review playground lint dl term sync time tour vgo; do
+  git clone https://github.com/golang/$r.git
+done
+cd ..
+python -m src.evaluation.szz_go clones --seeds 0 1 2 3 4
+```
+
+Os rótulos do dataset vêm de um SZZ simples, e no go o primeiro passo é fraco. No código dos autores (`get_go_issues`), qualquer `#N` da mensagem com N de 0 a 49.999 conta como correção, sem conferir se a issue é um defeito. O script implementa o SZZ direto com o `git blame`, em `src/data/szz.py`, e gera três rotulagens:
+
+- **B-SZZ com qualquer #N:** imita os autores e serve para validar a implementação.
+- **B-SZZ só com bugs:** só usa commits com `Fixes #N` (a convenção do go para fechar a issue), quando a issue foi fechada como resolvida e não é proposta, pedido de feature, dúvida nem documentação.
+- **SZZ refinado só com bugs:** usa as mesmas correções, com os filtros do AG-SZZ e do SZZ "developer-aware". É uma aproximação do AG-SZZ, sem o grafo de anotação. Ignora mudanças só de espaço, linhas em branco ou só de comentário e arquivos de teste, e descarta candidatos posteriores à abertura da issue.
+
+Correções que mexem em mais de 100 arquivos ficam de fora. O PySZZ não foi usado: o passo do blame é o mesmo em todas as versões, e implementar direto evita as dependências dele e deixa os filtros explícitos e testados.
+
+O projeto go do dataset junta o `golang/go` e os subrepositórios `x/`, que usam o mesmo rastreador de issues. Com os clones, 17.908 dos 19.009 commits do WP do go (94%) são encontrados. Só eles entram, inclusive na rotulagem original, para a comparação ser justa. As issues citadas são buscadas pelo `gh api graphql` e ficam em cache em `data/processed/go_issues.json`, e os rótulos ficam em `data/processed/go_rotulos_szz.csv`. Com os rótulos em cache, rodar de novo só refaz a concordância e os modelos.
+
+O script gera dois arquivos:
+
+- `results/metrics/szz_go_concordancia.csv`: concordância (kappa de Cohen) de cada rotulagem com a original;
+- `results/metrics/szz_go_modelos.csv`: LApredict e LightGBM retreinados com cada rotulagem (WP, busca aleatória com 20 combinações e seeds 0 a 4).
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -411,6 +443,8 @@ Um caso à parte é o openstack até 2015. O LApredict tem AUC de 0,25 a 0,29 ne
 **O resultado generaliza para o ApacheJIT:** nos 13 projetos Apache do ApacheJIT, com outros rótulos (o SZZ do PyDriller) e sem o `lt`, as quatro árvores superam o LApredict em AUC, PR-AUC, F1 e MCC (p ≤ 0,007 depois do Holm). O ganho é maior que no dataset do artigo: a AUC média do LightGBM é 0,817 contra 0,765 do LApredict (+0,052, contra +0,035 no artigo), e o MCC sobe de 0,259 para 0,410. O LightGBM ganha em 12 dos 13 projetos. A maior vantagem é no hive (+0,118) e no cassandra (+0,101), e a única derrota é no zookeeper (−0,018), o menor projeto, com 168 commits de teste. Em Popt e Recall@20%, como no dataset do artigo, as árvores ganham em 10 a 11 projetos, mas por pouco (+0,011 a +0,029), e o veredito é empate (p ≥ 0,13 depois do Holm). Um cuidado: em 12 dos 13 projetos (todos menos o ignite) a taxa de defeitos no teste é menor que no treino (no hadoop, 23% no treino e 3% no teste), porque os commits mais recentes ainda tiveram pouco tempo para ter um defeito encontrado e ligado a eles. Isso afeta os dois modelos igualmente, mas deixa o F1 e o MCC mais baixos do que seriam com rótulos completos.
 
 **O LApredict é frágil a commits gigantes, mas isso não muda a conclusão:** num teste controlado, bastam poucos commits enormes sem defeito no treino para o coeficiente do `la` ficar negativo e o LApredict inverter a ordem. Foram 1 commit de 100 mil linhas no jdt, 5 no go e no platform e 10 no qt, no openstack e no gerrit. Nos dados reais, isso aconteceu só nas 6 janelas do openstack até 2015. Não aconteceu em nenhum dos 18 casos do dataset do artigo, cujo treino do WP só tem 2 commits com mais de 20 mil linhas (no go), nem nos 13 projetos do ApacheJIT. A correção é simples: com `log(1 + la)` ou com o posto do `la`, o coeficiente fica positivo em todos os casos reais e mesmo com 100 commits gigantes injetados. O teto no percentil 99 resiste menos, porque falha quando os gigantes passam de 1% do treino (50 no jdt e 100 no platform). Porém, uma versão robusta não deixa o LApredict mais perto das árvores. Com uma feature só, a AUC depende apenas do sinal do coeficiente, porque a ordem dos commits é a do próprio `la`. Por isso, quando o original não inverte, as quatro versões têm a mesma AUC: 0,725 no dataset do artigo e 0,765 no ApacheJIT. A versão robusta só conserta os 6 pares invertidos, e a AUC média nas janelas passa de 0,685 para 0,728. Contra o LightGBM, todas as versões continuam perdendo, nos três datasets: em 11 dos 12 pares do artigo, em 63 dos 66 semestres e em 12 dos 13 projetos do ApacheJIT (p ≤ 0,004 depois do Holm, com Cliff's delta grande na AUC). Na prática, quem for usar o LApredict deveria aplicar o `log(1 + la)`, que não custa nada e evita a inversão, mas a vantagem das árvores continua a mesma.
+
+**Rótulos melhores no go não mudam a conclusão:** o go é o projeto em que o primeiro passo do SZZ dos autores é mais fraco, porque qualquer `#N` da mensagem conta como correção. Para testar o efeito disso, o SZZ foi refeito nos 17.908 commits do WP do go encontrados nos repositórios (94%). A implementação foi validada primeiro: imitando o critério dos autores (B-SZZ com qualquer `#N`), ela recupera 99,3% dos commits com defeito originais e concorda com os rótulos originais em 93% dos commits (kappa de 0,86), marcando um pouco mais de commits como defeito (48% contra 42%). Contando só as correções de bugs reais, com `Fixes #N` numa issue fechada como resolvida, que não seja proposta, pedido de feature, dúvida nem documentação, a taxa de defeitos cai de 42% para 27,5%. Dos defeitos originais, só 59% continuam, e o kappa com a original cai para 0,58. Com os filtros do SZZ refinado (sem mudanças de espaço, comentários e testes, e sem candidatos posteriores à abertura da issue), a taxa cai para 15,8%, com só 36% dos defeitos originais (kappa de 0,38). Ou seja, boa parte dos defeitos do go no dataset vem de referências que não são bugs, como era a suspeita. Mesmo assim, a conclusão se mantém: o LightGBM supera o LApredict em todas as rotulagens e em todas as 5 seeds, com +0,040 de AUC na original, +0,049 na B-SZZ com qualquer `#N`, +0,034 na B-SZZ só com bugs e +0,030 no SZZ refinado. A vantagem diminui um pouco com rótulos mais rigorosos, mas não some. As AUCs dos dois modelos mudam pouco (de 0,692 a 0,707 no LApredict e de 0,726 a 0,748 no LightGBM), e o PR-AUC cai porque há menos defeitos. Isso concorda com Fan et al. (2019), citado no artigo, que acharam pouco impacto das versões do SZZ na AUC. A versão refinada é uma aproximação do AG-SZZ: tem os filtros dele, mas não o grafo de anotação, que rastreia as linhas através de refatorações. O AG-SZZ completo, o MA-SZZ, o R-SZZ, o L-SZZ e o LLM4SZZ, que pedem o PySZZ ou um LLM e muito mais tempo de execução, ficaram para a #70.
 
 | Modelo | Encoder | AUC | PR-AUC | F1 | MCC | Popt |
 | --- | --- | --- | --- | --- | --- | --- |
