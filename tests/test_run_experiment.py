@@ -193,3 +193,22 @@ def test_main_roda_o_ensemble_pela_linha_de_comando(output, monkeypatch):
     run_main(monkeypatch, "--models", "ensemble", "--projects", "qt", "--settings", "WP")
     salvo = pd.read_csv(output / "experimentos_ensemble.csv")
     assert list(salvo["model"]) == ["ensemble"]
+
+
+def test_run_one_com_outro_dataset_tira_a_feature_que_falta(output):
+    # #56: o ApacheJIT nao tem o lt, entao as arvores rodam com 13 features
+    pedidas = []
+
+    def split_sem_lt(project, setting, features):
+        pedidas.append(list(features))
+        return fake_split(project, setting, features)
+
+    from src.data.loader import FEATURES
+    sem_lt = [f for f in FEATURES if f != "lt"]
+    row = run_experiment.run_one("lightgbm", "camel", "WP", 0, n_iter=2, split=split_sem_lt,
+                                 available=sem_lt)
+    assert pedidas == [sem_lt]
+    assert row["project"] == "camel" and 0 <= row["auc"] <= 1
+    # o LApredict continua so com o la
+    run_experiment.run_one("lapredict", "camel", "WP", 0, split=split_sem_lt, available=sem_lt)
+    assert pedidas[-1] == ["la"]

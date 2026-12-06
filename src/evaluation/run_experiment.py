@@ -46,10 +46,12 @@ def tune(model, params, X, y, seed, n_iter, search="random"):
 
 
 def run_one(model_name, project, setting, seed, n_iter=20, search="random", balance=None,
-            encoder=None):
+            encoder=None, split=None, available=None):
     """balance: None (class_weight na busca), nenhum, class_weight ou smote (#49)
     encoder: None (so Kamei) ou o encoder do dia e da hora do commit (#50)
-    ensemble (#47): sem busca, usa os best_params dos experimentos_*.csv dos quatro modelos"""
+    ensemble (#47): sem busca, usa os best_params dos experimentos_*.csv dos quatro modelos
+    split e available (#56): loader de outro dataset (ex.: ApacheJIT) e as features que ele tem.
+    Feature que o dataset nao tem sai do modelo (o lt no ApacheJIT)"""
     if model_name == ENSEMBLE:
         if balance is not None or encoder is not None:
             raise ValueError("o ensemble so roda com as opcoes de cada modelo na busca")
@@ -57,11 +59,13 @@ def run_one(model_name, project, setting, seed, n_iter=20, search="random", bala
         params = None
     else:
         features, model, params = get_model(model_name, seed)
+        if available is not None:
+            features = [f for f in features if f in available]
         if search == "grid" and params:
             params = MODELS[model_name]["grid"]
         features, model, params = apply_encoder(model, params, features, encoder, seed)
         model, params = apply_balance(model, params, features, balance, seed)
-    d = load_split(project, setting, features)
+    d = (split or load_split)(project, setting, features)
     X, y = d["X_train"], d["y_train"]
     # os 20% finais do treino ficam so pro limiar, a busca nao olha eles
     cut = int(len(y) * 0.8)

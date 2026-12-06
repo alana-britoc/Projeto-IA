@@ -55,6 +55,34 @@ Os arquivos `.pkl` em `raw/<projeto>/deepjit/` trazem `(ids, labels, msgs, codes
 
 O CSV do WP é o final do histórico completo, com os mesmos rótulos. As pastas `10k` a `50k` dos autores têm o mesmo `<projeto>_k_feature.csv`.
 
+## ApacheJIT (#56)
+
+Dataset usado para testar se o resultado generaliza para outros projetos: *ApacheJIT: A Large Dataset for Just-In-Time Defect Prediction* (Keshavarz e Nagappan, MSR 2022), com 106.674 commits de projetos Apache em Java, sob a licença CC BY 4.0.
+
+1. Baixe o `apachejit_dataset_replication.zip` (83 MB) em https://doi.org/10.5281/zenodo.5907001.
+2. Do zip, copie só `apachejit/dataset/apachejit_total.csv` para `data/raw/apachejit/apachejit_total.csv`.
+
+```text
+data/raw/apachejit/
+└── apachejit_total.csv
+```
+
+O `apachejit_train.csv` e os `apachejit_test_*.csv` não são usados. O de treino vem balanceado, e a divisão é refeita por projeto, com os 80% mais antigos no treino e os 20% mais recentes no teste. O loader está em `src/data/apachejit.py`.
+
+| Coluna do ApacheJIT | Feature de Kamei |
+| --- | --- |
+| `la`, `ld`, `nf`, `nd`, `ns`, `ndev`, `age`, `nuc`, `fix` | iguais |
+| `ent` | `entrophy` |
+| `aexp`, `arexp`, `asexp` | `exp`, `rexp`, `sexp` |
+| (não tem) | `lt` |
+| `buggy` | rótulo (`bug`) |
+
+Cuidados:
+
+- O CSV não está em ordem de data, então cada projeto é ordenado pelo `author_date`.
+- O arquivo tem 15 nomes de projeto. Depois que os repositórios do Hadoop foram unificados, em 2012, os commits limpos ficaram em `apache/hadoop` (11.964 commits, 0% com defeito) e os com defeito em `apache/hadoop-hdfs` e `apache/hadoop-mapreduce` (76% e 63%). Por isso o loader junta os três num projeto `hadoop`, e ficam 13 projetos.
+- Os rótulos vêm de outro SZZ, o do PyDriller, com as correções achadas pelas chaves do Jira na mensagem do commit.
+
 ## Referência
 
 `reference/rq4_t8.csv` é a Tabela 8 do artigo (AUC por projeto, WP e CP), copiada de `ResultAnalysis/RQ4-T8/result.csv` no repositório dos autores.
