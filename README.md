@@ -57,12 +57,13 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── resultados.py         # página de resultados
 │   ├── dashboard.py          # dados e gráficos da página de resultados
 │   ├── simulador.py          # página do simulador de commit
-│   ├── data/loader.py        # leitura dos CSVs e divisão WP, CP e CP cronológico
+│   ├── data/loader.py        # leitura dos CSVs, divisão WP, CP e CP cronológico e features de tempo
 │   ├── preprocessing/        # padronização das features
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
 │   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
+│   │   ├── encoders.py        # encoders do dia da semana e da hora do commit
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
 │   └── evaluation/
@@ -78,6 +79,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── learning_curve.py # curva de aprendizado com o histórico completo
 │       ├── search_comparison.py # busca aleatória, grid, AG e PSO com o mesmo orçamento
 │       ├── balance_comparison.py # nenhum tratamento, class_weight e SMOTE
+│       ├── encoder_comparison.py # features de tempo com quatro encoders
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -246,6 +248,16 @@ Compara três opções no LightGBM e no Random Forest: nenhum tratamento, `class
 O SMOTE fica num `Pipeline` do `imbalanced-learn`, que só gera exemplos no `fit`. Por isso os folds de validação da busca, o limiar e o teste ficam sem exemplos sintéticos, e um teste confere isso. Antes do SMOTE as features passam por log1p e padronização, porque ele usa distância euclidiana e sem isso o `lt` (milhares de linhas) dominaria o `entrophy` (0 a 1). Para as árvores essas transformações não mudam nada. O `fix` é 0/1, então o pipeline usa o `SMOTENC`, que sorteia uma das categorias em vez de gerar valores como 0,37.
 
 A tabela separa os projetos desbalanceados (gerrit 11,9% de commits com defeito, qt 15%, openstack 26% e platform 36,8%) dos equilibrados (go 42,8% e jdt 48,9%). O class_weight e o SMOTE são comparados com nenhum tratamento pelo Wilcoxon com Holm e pelo Cliff's delta, nos 12 pares e só nos 8 pares dos desbalanceados. Os equilibrados têm só 4 pares, e com 4 o Wilcoxon nunca chega a p < 0,05, então eles aparecem só na tabela. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/balanceamento_<modelo>.csv`, fora do padrão `experimentos_*.csv` para não entrar como modelo no `compare.py`, `results/metrics/resumo_balanceamento.csv` e `results/metrics/testes_balanceamento.csv`.
+
+**Testar features de tempo com encoders** (precisa do dataset):
+
+```bash
+python -m src.evaluation.encoder_comparison --seeds 0 1 2 3 4
+```
+
+As 14 features de Kamei são todas numéricas, então não há o que codificar nelas. Este experimento cria duas features categóricas a partir da data do commit, o dia da semana e a hora, e compara quatro encoders, definidos em `src/models/encoders.py`: ordinal, one-hot, target encoding (`TargetEncoder` do scikit-learn) e seno/cosseno, que deixa domingo perto de segunda e 23h perto de 0h. No `load_split`, as features de tempo só entram quando pedidas (`FEATURES + TIME_FEATURES`), e o padrão continua só com as de Kamei. A data está em UTC, então a hora não é a hora local de quem fez o commit. A coluna `__` dos CSVs é igual ao `bug` em todas as linhas, e o `load_split` dá erro se ela for pedida como feature.
+
+Roda no LightGBM e no LR-JIT, porque uma árvore lida bem com o ordinal e o encoder deve pesar mais no modelo linear. O encoder fica num `Pipeline` antes do modelo e só aprende com o treino de cada ajuste, o que importa no target encoding, que usa o rótulo. O resto é igual ao `run_experiment`: busca aleatória com 20 combinações, limiar nos 20% finais do treino e o mesmo teste, nos 6 projetos, em WP e CP. Cada encoder é comparado com o modelo só com as features de Kamei pelo Wilcoxon com Holm e pelo Cliff's delta, em 12 pares. É um experimento à parte, e os resultados principais continuam só com as features de Kamei. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/encoders_<modelo>.csv`, `results/metrics/resumo_encoders.csv`, `results/metrics/testes_encoders.csv` e `results/figures/encoders.png`.
 
 **Abrir o painel** no navegador:
 
