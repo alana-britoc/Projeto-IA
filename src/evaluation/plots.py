@@ -585,3 +585,55 @@ def plot_encoder_comparison(res, names, path=None, seed=0):
         "Cada ponto cinza é um projeto × cenário (WP e CP). O azul é a média. À direita da linha, "
         "o dia e a hora melhoraram a métrica.",
         path or FIGURES_DIR / "encoders.png", seed)
+
+
+def plot_bootstrap(res, path=None, method="semanas"):
+    """Intervalo de 95% da diferenca de AUC para o LApredict (#55), um painel por cenario.
+
+    Cada linha e um projeto, com um segmento por modelo. A linha vertical e a diferenca zero.
+    """
+    path = path or FIGURES_DIR / "bootstrap_auc.png"
+    sub = res[res["metodo"] == method]
+    settings = [s for s in SETTINGS if s in set(sub["setting"])]
+    projects = [p for p in PROJECTS if p in set(sub["project"])]
+    models = list(dict.fromkeys(sub["model"]))
+    colors = model_colors(models)
+    step = 0.8 / max(len(models), 1)
+    fig, axes = plt.subplots(1, len(settings), figsize=(4.4 * len(settings), 0.75 * len(projects)
+                                                        + 1.8),
+                             sharey=True, sharex=True, facecolor=SURFACE, squeeze=False)
+    for ax, setting in zip(axes[0], settings):
+        _style(ax)
+        ax.grid(axis="x", color=GRID, linewidth=0.8)
+        ax.axvline(0, color=INK_2, linewidth=1, zorder=1)
+        for k, model in enumerate(models):
+            m = sub[(sub["setting"] == setting) & (sub["model"] == model)].set_index("project")
+            for i, project in enumerate(projects):
+                if project not in m.index:
+                    continue
+                r = m.loc[project]
+                y = i - 0.4 + step * (k + 0.5)
+                ax.plot([r["ic_inferior"], r["ic_superior"]], [y, y], color=colors[model],
+                        linewidth=2, solid_capstyle="round", zorder=2)
+                ax.plot(r["diferenca"], y, "o", color=colors[model], markersize=5,
+                        markeredgecolor=SURFACE, markeredgewidth=1, zorder=3,
+                        label=MODEL_NAMES.get(model, model) if i == 0 else None)
+        ax.set_yticks(range(len(projects)), projects)
+        ax.invert_yaxis()
+        ax.tick_params(axis="y", length=0)
+        ax.xaxis.set_major_formatter(lambda v, _: _br(v, "+.2f") if v else "0")
+        ax.set_title(setting, loc="left", color=INK, fontsize=11, fontweight="bold")
+        ax.set_xlabel("AUC do modelo − AUC do LApredict", color=INK_2, fontsize=9)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.01, 0.9), frameon=False,
+               ncol=len(labels), fontsize=9, labelcolor=INK_2)
+    fig.suptitle("Intervalo de 95% da diferença de AUC para o LApredict (bootstrap por semanas)",
+                 x=0.01, ha="left", color=INK, fontsize=12)
+    fig.text(0.01, 0.01, "Ponto: diferença no teste. Segmento: percentis 2,5 e 97,5 de 1000 "
+             "sorteios de semanas inteiras de commits, os mesmos para os dois modelos.",
+             color=MUTED, fontsize=8)
+    fig.tight_layout(rect=(0, 0.04, 1, 0.84))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150, facecolor=SURFACE)
+    plt.close(fig)
+    return path

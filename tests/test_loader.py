@@ -120,3 +120,11 @@ def test_linha_do_tempo_com_so_o_la(raw):
     assert d["X"].shape == (15, 1)
     # o esforco continua sendo la + ld
     assert d["effort"][-1] == 9 + 2
+
+
+def test_data_dos_commits_de_teste(raw):
+    # #55: o bootstrap por semana sorteia os commits de teste pela data
+    d = loader.load_split("qt", "WP")
+    assert list(d["dates_test"]) == [np.datetime64("1970-01-01T00:00:08"),
+                                     np.datetime64("1970-01-01T00:00:09")]
+    assert len(loader.load_split("qt", "CP")["dates_test"]) == 4
