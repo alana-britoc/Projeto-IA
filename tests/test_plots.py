@@ -65,8 +65,16 @@ def test_cor_segue_o_modelo_e_nao_a_posicao():
 
 
 def test_todo_modelo_do_registry_tem_cor_fixa_sem_repetir():
-    assert set(MODEL_COLORS) == set(MODELS)
-    assert sorted(MODEL_COLORS.values()) == sorted(PALETTE)
+    registry = {m: c for m, c in MODEL_COLORS.items() if m != "ensemble"}
+    assert set(registry) == set(MODELS)
+    assert sorted(registry.values()) == sorted(PALETTE)
+
+
+def test_ensemble_tem_cor_propria_fora_da_paleta_e_dos_cinzas():
+    cor = MODEL_COLORS["ensemble"]
+    assert cor not in PALETTE
+    assert cor not in REFERENCE_COLORS.values()
+    assert model_colors(["ensemble", "lightgbm"])["ensemble"] == cor
 
 
 def test_modelos_do_artigo_ficam_em_cinza_com_forma_propria():
