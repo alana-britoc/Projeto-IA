@@ -81,6 +81,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── search_comparison.py # busca aleatória, grid, AG e PSO com o mesmo orçamento
 │       ├── balance_comparison.py # nenhum tratamento, class_weight e SMOTE
 │       ├── encoder_comparison.py # features de tempo com quatro encoders
+│       ├── time_windows.py   # avaliação em várias janelas de seis meses
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -267,6 +268,14 @@ python -m src.evaluation.encoder_comparison --seeds 0 1 2 3 4
 As 14 features de Kamei são todas numéricas, então não há o que codificar nelas. Este experimento cria duas features categóricas a partir da data do commit, o dia da semana e a hora, e compara quatro encoders, definidos em `src/models/encoders.py`: ordinal, one-hot, target encoding (`TargetEncoder` do scikit-learn) e seno/cosseno, que deixa domingo perto de segunda e 23h perto de 0h. No `load_split`, as features de tempo só entram quando pedidas (`FEATURES + TIME_FEATURES`), e o padrão continua só com as de Kamei. A data está em UTC, então a hora não é a hora local de quem fez o commit. A coluna `__` dos CSVs é igual ao `bug` em todas as linhas, e o `load_split` dá erro se ela for pedida como feature.
 
 Roda no LightGBM e no LR-JIT, porque uma árvore lida bem com o ordinal e o encoder deve pesar mais no modelo linear. O encoder fica num `Pipeline` antes do modelo e só aprende com o treino de cada ajuste, o que importa no target encoding, que usa o rótulo. O resto é igual ao `run_experiment`: busca aleatória com 20 combinações, limiar nos 20% finais do treino e o mesmo teste, nos 6 projetos, em WP e CP. Cada encoder é comparado com o modelo só com as features de Kamei pelo Wilcoxon com Holm e pelo Cliff's delta, em 12 pares. É um experimento à parte, e os resultados principais continuam só com as features de Kamei. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/encoders_<modelo>.csv`, `results/metrics/resumo_encoders.csv`, `results/metrics/testes_encoders.csv`, `results/metrics/defeitos_por_dia.csv`, com a taxa de commits com defeito em cada dia da semana, e `results/figures/encoders.png`.
+
+**Avaliar em várias janelas de tempo** (precisa do dataset, com as pastas `50k`):
+
+```bash
+python -m src.evaluation.time_windows
+```
+
+Os resultados principais têm um só corte de teste por projeto, os 20% finais. Aqui o histórico completo desde 2011 é cortado em semestres (jan–jun e jul–dez), e cada semestre é um teste, com todo o histórico anterior no treino. A primeira janela começa depois de 2 anos de histórico, em janeiro de 2013. Semestres com menos de 200 commits ou menos de 20 commits com defeito ficam de fora. Os modelos são o LApredict e as quatro árvores, com os hiperparâmetros da busca do WP (seed 0), para não rodar a busca em cada janela. Como o limiar viria de uma validação dentro de cada janela, só entram as métricas que não dependem dele: AUC, PR-AUC, Popt e Recall@20%. Cada árvore é comparada com o LApredict pelo Wilcoxon com Holm e pelo Cliff's delta, com todos os pares projeto × janela. Gera `results/metrics/janelas.csv`, `results/metrics/testes_janelas.csv` e `results/figures/janelas_auc.png`, com a AUC de cada modelo em cada semestre e o período do teste do WP marcado.
 
 **Abrir o painel** no navegador:
 
