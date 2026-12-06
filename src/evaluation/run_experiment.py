@@ -14,6 +14,7 @@ from src.data.loader import PROJECTS, ROOT, SETTINGS, load_split
 from src.evaluation.metrics import best_threshold, compute_metrics
 from src.models.balance import apply_balance
 from src.models.encoders import apply_encoder
+from src.models.ensemble import NAME as ENSEMBLE, build_ensemble
 from src.models.registry import MODELS, get_model
 from src.models.search import SEARCHES
 
@@ -47,12 +48,19 @@ def tune(model, params, X, y, seed, n_iter, search="random"):
 def run_one(model_name, project, setting, seed, n_iter=20, search="random", balance=None,
             encoder=None):
     """balance: None (class_weight na busca), nenhum, class_weight ou smote (#49)
-    encoder: None (so Kamei) ou o encoder do dia e da hora do commit (#50)"""
-    features, model, params = get_model(model_name, seed)
-    if search == "grid" and params:
-        params = MODELS[model_name]["grid"]
-    features, model, params = apply_encoder(model, params, features, encoder, seed)
-    model, params = apply_balance(model, params, features, balance, seed)
+    encoder: None (so Kamei) ou o encoder do dia e da hora do commit (#50)
+    ensemble (#47): sem busca, usa os best_params dos experimentos_*.csv dos quatro modelos"""
+    if model_name == ENSEMBLE:
+        if balance is not None or encoder is not None:
+            raise ValueError("o ensemble so roda com as opcoes de cada modelo na busca")
+        features, model = build_ensemble(project, setting, seed, OUTPUT_DIR)
+        params = None
+    else:
+        features, model, params = get_model(model_name, seed)
+        if search == "grid" and params:
+            params = MODELS[model_name]["grid"]
+        features, model, params = apply_encoder(model, params, features, encoder, seed)
+        model, params = apply_balance(model, params, features, balance, seed)
     d = load_split(project, setting, features)
     X, y = d["X_train"], d["y_train"]
     # os 20% finais do treino ficam so pro limiar, a busca nao olha eles
@@ -103,7 +111,9 @@ def save(row, path=None, keys=("model", "project", "setting", "seed")):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS))
+    # o ensemble fica fora do padrao pq depende dos best_params dos outros modelos
+    parser.add_argument("--models", nargs="+", default=list(MODELS),
+                        choices=list(MODELS) + [ENSEMBLE])
     parser.add_argument("--projects", nargs="+", default=PROJECTS, choices=PROJECTS)
     parser.add_argument("--settings", nargs="+", default=SETTINGS, choices=SETTINGS)
     parser.add_argument("--seeds", nargs="+", type=int, default=[0])
