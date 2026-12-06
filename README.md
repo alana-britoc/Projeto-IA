@@ -326,6 +326,19 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 
 ![Buscas de hiperparâmetros](results/figures/buscas.png)
 
+**Tratar o desbalanceamento não melhora os modelos:** no LightGBM e no Random Forest, nem o `class_weight` nem o SMOTE superam o modelo sem tratamento, em nenhuma métrica, nem nos 4 projetos desbalanceados (gerrit, qt, openstack e platform). Era de esperar que a AUC e o PR-AUC não mudassem, porque medem a ordenação, mas o F1 e o MCC também não melhoram. O `class_weight` muda o F1 em menos de 0,004 em média, e o SMOTE fica um pouco abaixo de não tratar: −0,008 de F1 e −0,007 de MCC no LightGBM nos desbalanceados, e −0,010 de PR-AUC no Random Forest, que perde nos 8 pares (p = 0,016 depois do Holm, efeito pequeno pelo Cliff's delta, −0,19). A explicação é o limiar. Ele é escolhido nos 20% finais do treino pelo melhor F1, e já compensa o desbalanceamento: sem tratamento o limiar médio do LightGBM é 0,32, e com `class_weight` sobe para 0,52, com o F1 praticamente igual. O SMOTE ainda custa tempo: a busca e o treino levam 3,1 vezes o tempo sem tratamento no LightGBM e 1,8 vez no Random Forest.
+
+| Modelo | Tratamento | AUC desb. | PR-AUC desb. | F1 desb. | MCC desb. | AUC equil. | F1 equil. | MCC equil. |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LightGBM | nenhum | 0,763 | 0,391 | 0,418 | 0,291 | 0,719 | 0,630 | 0,304 |
+| LightGBM | `class_weight` | 0,763 | 0,389 | 0,420 | 0,292 | 0,719 | 0,634 | 0,304 |
+| LightGBM | SMOTE | 0,757 | 0,380 | 0,410 | 0,284 | 0,719 | 0,629 | 0,299 |
+| Random Forest | nenhum | 0,762 | 0,386 | 0,422 | 0,297 | 0,717 | 0,622 | 0,292 |
+| Random Forest | `class_weight` | 0,762 | 0,381 | 0,423 | 0,298 | 0,717 | 0,624 | 0,298 |
+| Random Forest | SMOTE | 0,762 | 0,376 | 0,419 | 0,293 | 0,719 | 0,621 | 0,302 |
+
+Média das seeds 0 a 4 em WP e CP. Desb. = gerrit, qt, openstack e platform (de 11,9% a 36,8% de commits com defeito); equil. = go e jdt (42,8% e 48,9%). Os testes completos estão em `results/metrics/testes_balanceamento.csv`.
+
 As tabelas completas, os testes estatísticos e as limitações estão em [`results/comparacao.md`](results/comparacao.md).
 
 ## Fluxo de desenvolvimento
