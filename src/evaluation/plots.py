@@ -199,7 +199,8 @@ def plot_effect_sizes(tests, baseline="lapredict", path=None, scenario=None):
 
 
 MODEL_NAMES = {"random_forest": "Random Forest", "hist_gradient_boosting": "HistGradientBoosting",
-               "lapredict": "LApredict", "lightgbm": "LightGBM", "xgboost": "XGBoost"}
+               "lapredict": "LApredict", "lightgbm": "LightGBM", "xgboost": "XGBoost",
+               "lr_jit": "LR-JIT"}
 
 
 def plot_feature_importance(imp, path=None):
@@ -447,30 +448,29 @@ def _delta(v, _=None, digits=3):
     return "0" if round(v, digits) == 0 else _br(v, f"+.{digits}f")
 
 
-def plot_search_comparison(res, names, path=None, seed=0):
-    # cada busca contra a aleatoria: um ponto cinza por projeto x cenario e a media em azul
-    path = path or FIGURES_DIR / "buscas.png"
-    pairs = res.groupby(["model", "project", "setting", "search"])[list(SEARCH_PANELS)].mean()
+def _plot_vs_reference(res, by, names, ref, panels, title, note, path, seed=0):
+    # cada opcao contra a referencia: um ponto cinza por projeto x cenario e a media em azul.
+    # tempo (tune_s) vira razao, o resto e diferenca
+    pairs = res.groupby(["model", "project", "setting", by])[list(panels)].mean()
     models = list(dict.fromkeys(res["model"]))
-    searches = [s for s in names if s != "random" and s in set(res["search"])]
+    options = [o for o in names if o != ref and o in set(res[by])]
     rng = np.random.default_rng(seed)
-    fig = plt.figure(figsize=(13, 0.8 + 2.4 * len(models)), facecolor=SURFACE,
-                     layout="constrained")
-    columns = {m: [] for m in SEARCH_PANELS}
+    fig = plt.figure(figsize=(13, 0.8 + (0.75 + 0.55 * len(options)) * len(models)),
+                     facecolor=SURFACE, layout="constrained")
+    columns = {m: [] for m in panels}
     for sub, model in zip(np.atleast_1d(fig.subfigures(len(models), 1)), models):
         sub.set_facecolor(SURFACE)
         n_seeds = res.loc[res["model"] == model, "seed"].nunique()
         seeds = "seed 0" if n_seeds == 1 else f"média de {n_seeds} seeds"
         sub.suptitle(f"{MODEL_NAMES.get(model, model)} ({seeds})", x=0.01, ha="left", color=INK,
                      fontsize=11, fontweight="bold")
-        for ax, (metric, label) in zip(sub.subplots(1, 3), SEARCH_PANELS.items()):
+        for ax, (metric, label) in zip(sub.subplots(1, len(panels)), panels.items()):
             _style(ax)
-            wide = pairs[metric].xs(model, level="model").unstack("search")
+            wide = pairs[metric].xs(model, level="model").unstack(by)
             ratio = metric == "tune_s"
-            ref = 1 if ratio else 0
-            ax.axvline(ref, color=AXIS, linewidth=1.2, zorder=1)
-            for y, s in enumerate(searches):
-                d = wide[s] / wide["random"] if ratio else wide[s] - wide["random"]
+            ax.axvline(1 if ratio else 0, color=AXIS, linewidth=1.2, zorder=1)
+            for y, o in enumerate(options):
+                d = wide[o] / wide[ref] if ratio else wide[o] - wide[ref]
                 ax.scatter(d, y + rng.uniform(-0.15, 0.15, len(d)), s=18, color=MUTED,
                            alpha=0.6, linewidths=0, zorder=2)
                 m = d.mean()
@@ -478,8 +478,8 @@ def plot_search_comparison(res, names, path=None, seed=0):
                            zorder=3)
                 text = _br(m, ".1f") + "×" if ratio else _delta(m, digits=4)
                 ax.text(m, y - 0.3, text, ha="center", va="bottom", fontsize=8.5, color=INK_2)
-            ax.set_yticks(range(len(searches)), [names[s] for s in searches])
-            ax.set_ylim(len(searches) - 0.5, -0.7)
+            ax.set_yticks(range(len(options)), [names[o] for o in options])
+            ax.set_ylim(len(options) - 0.5, -0.7)
             ax.set_title(label, loc="left", color=INK_2, fontsize=9)
             ax.xaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10]))
             ax.xaxis.set_major_formatter((lambda v, _: _br(v, "g") + "×") if ratio else _delta)
@@ -490,12 +490,30 @@ def plot_search_comparison(res, names, path=None, seed=0):
         hi = max(a.get_xlim()[1] for a in axs)
         for a in axs:
             a.set_xlim(lo, hi)
-    fig.suptitle("Grid, AG e PSO contra a busca aleatória, com o mesmo número de avaliações",
-                 x=0.01, ha="left", color=INK, fontsize=12)
-    fig.supxlabel("Cada ponto cinza é um projeto × cenário (WP e CP). O azul é a média. À direita "
-                  "da linha, a busca teve AUC maior ou demorou mais que a aleatória.", x=0.01,
-                  ha="left", color=MUTED, fontsize=8)
+    fig.suptitle(title, x=0.01, ha="left", color=INK, fontsize=12)
+    fig.supxlabel(note, x=0.01, ha="left", color=MUTED, fontsize=8)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     plt.close(fig)
     return path
+
+
+def plot_search_comparison(res, names, path=None, seed=0):
+    return _plot_vs_reference(
+        res, "search", names, "random", SEARCH_PANELS,
+        "Grid, AG e PSO contra a busca aleatória, com o mesmo número de avaliações",
+        "Cada ponto cinza é um projeto × cenário (WP e CP). O azul é a média. À direita da linha, "
+        "a busca teve AUC maior ou demorou mais que a aleatória.",
+        path or FIGURES_DIR / "buscas.png", seed)
+
+
+ENCODER_PANELS = {"auc": "AUC − só Kamei", "f1": "F1 − só Kamei", "mcc": "MCC − só Kamei"}
+
+
+def plot_encoder_comparison(res, names, path=None, seed=0):
+    return _plot_vs_reference(
+        res, "encoder", names, "kamei", ENCODER_PANELS,
+        "Dia da semana e hora do commit, com quatro encoders, contra o modelo só com Kamei",
+        "Cada ponto cinza é um projeto × cenário (WP e CP). O azul é a média. À direita da linha, "
+        "o dia e a hora melhoraram a métrica.",
+        path or FIGURES_DIR / "encoders.png", seed)

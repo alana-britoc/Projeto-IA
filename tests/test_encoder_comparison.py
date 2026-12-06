@@ -72,8 +72,10 @@ def test_main_roda_e_salva_as_tabelas(tmp_path, monkeypatch):
     monkeypatch.setattr(ec, "METRICS_DIR", tmp_path)
     monkeypatch.setattr(ec, "SUMMARY", tmp_path / "resumo.csv")
     monkeypatch.setattr(ec, "TESTS", tmp_path / "testes.csv")
+    monkeypatch.setattr(ec.plots, "FIGURES_DIR", tmp_path)
     monkeypatch.setattr("sys.argv", ["encoder_comparison", "--models", "lightgbm"])
     ec.main()
     assert len(pd.read_csv(tmp_path / "encoders_lightgbm.csv")) == len(PROJECTS) * 2 * 5
     assert len(pd.read_csv(tmp_path / "resumo.csv")) == 5
     assert len(pd.read_csv(tmp_path / "testes.csv")) == len(ec.METRICS) * 4
+    assert (tmp_path / "encoders.png").exists()

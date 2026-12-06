@@ -11,6 +11,7 @@ import argparse
 import pandas as pd
 
 from src.data.loader import PROJECTS
+from src.evaluation import plots
 from src.evaluation.compare import METRICS_DIR, verdict
 from src.evaluation.metrics import METRIC_NAMES
 from src.evaluation.run_experiment import run_one, save
@@ -117,10 +118,11 @@ def main():
     tests = pd.concat([compare_to_kamei(res, m) for m in METRICS], ignore_index=True)
     summ.to_csv(SUMMARY, index=False)
     tests.to_csv(TESTS, index=False)
+    fig = plots.plot_encoder_comparison(res, NAMES)
     print("\n" + summ.to_string(index=False, float_format="%.4f"))
     print("\n" + tests[["metric", "model", "encoder", "median_diff", "wins", "losses", "p_holm",
                         "delta", "verdict"]].to_string(index=False, float_format="%.4f"))
-    print("Salvo em " + ", ".join(str(p) for p in (SUMMARY, TESTS)))
+    print("Salvo em " + ", ".join(str(p) for p in (SUMMARY, TESTS, fig)))
 
 
 if __name__ == "__main__":
