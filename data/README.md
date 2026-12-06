@@ -40,7 +40,7 @@ Cada commit é uma linha, com rótulo `bug` (1 = commit que introduziu defeito, 
 | `raw/<projeto>/<projeto>_k_feature.csv` | Within-project (WP): primeiros 80% dos commits para treino, últimos 20% para teste |
 | `raw/<projeto>/cross/k_train.csv` | Cross-project (CP): commits dos outros cinco projetos |
 | `raw/<projeto>/cross/k_test.csv` | Cross-project (CP): teste, os mesmos 20% finais do WP |
-| `raw/<projeto>/50k/<projeto>_k_feature.csv` | Histórico completo desde 2011, usado na curva de aprendizado (#53). Termina nos mesmos commits de teste do WP |
+| `raw/<projeto>/50k/<projeto>_k_feature.csv` | Histórico completo desde 2011, usado na curva de aprendizado (#53) e nas janelas de tempo (#54). Termina nos mesmos commits de teste do WP |
 
 Os arquivos `.pkl` em `raw/<projeto>/deepjit/` trazem `(ids, labels, msgs, codes)`, com a mensagem e o diff de cada commit já tokenizados.
 
