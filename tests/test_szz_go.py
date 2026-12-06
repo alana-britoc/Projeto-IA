@@ -108,3 +108,31 @@ def test_split_com_rotulos_novos(tmp_path, monkeypatch):
     assert d["y_train"].tolist() == [1, 0, 1, 0, 1, 0, 1]
     assert list(d["ids_test"]) == ["c8", "c9"]
     assert np.all(d["effort_test"] == 2.0)
+
+
+def test_blame_divide_os_intervalos_em_lotes(monkeypatch, repo):
+    chamadas = []
+    original = sg.git
+
+    def git_espiao(r, *args):
+        if args and args[0] == "blame":
+            chamadas.append(sum(a == "-L" for a in args))
+        return original(r, *args)
+
+    monkeypatch.setattr(sg, "git", git_espiao)
+    monkeypatch.setattr(sg, "RANGES_PER_CALL", 1)
+    monkeypatch.setattr(sg.szz, "ranges", lambda nums: [(4, 4), (4, 4), (4, 4)])
+    fix = _shas(repo)[-1]
+    assert sg.blame_fix(repo, fix, refined=False) == {_shas(repo)[1]}
+    assert chamadas == [1, 1, 1]
+
+
+def test_falha_do_git_nao_derruba_a_rodada(monkeypatch):
+    def quebra(*a):
+        raise OSError("linha de comando muito grande")
+
+    monkeypatch.setattr(sg, "blame_fix", quebra)
+    assert sg.safe_blame("r", "x", False) is None
+    fixes = sg.fix_sets(_cs(), ISSUES)
+    out = sg.run_blame("raiz", fixes, {}, workers=2)
+    assert all(v == set() for v in out.values())
