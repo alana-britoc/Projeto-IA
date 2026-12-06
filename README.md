@@ -64,6 +64,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
 │   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
 │   │   ├── ensemble.py        # soft voting entre os quatro modelos de árvore
+│   │   ├── lapredict_variants.py # LApredict com log, teto e posto do la
 │   │   ├── encoders.py        # encoders do dia da semana e da hora do commit
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
@@ -84,6 +85,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── time_windows.py   # avaliação em várias janelas de seis meses
 │       ├── bootstrap.py      # intervalo de confiança da diferença de AUC
 │       ├── apachejit_experiment.py # generalização no ApacheJIT
+│       ├── lapredict_robustness.py # LApredict com commits gigantes
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -295,6 +297,14 @@ python -m src.evaluation.apachejit_experiment --seeds 0 1 2 3 4
 
 Roda o LApredict e as quatro árvores nos 13 projetos do ApacheJIT, com o mesmo procedimento da grade principal (o `run_one`): busca aleatória com 20 combinações, limiar nos 20% finais do treino e as mesmas métricas, só no cenário WP. O ApacheJIT não tem o `lt`, então as árvores usam 13 features. Cada árvore é comparada com o LApredict pelo Wilcoxon com Holm e pelo Cliff's delta, com os 13 projetos como pares (média das seeds), num experimento à parte, sem misturar com os 12 pares do dataset do artigo. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/apachejit_<modelo>.csv`, `results/metrics/apachejit_resumo.csv` e `results/metrics/apachejit_testes.csv`, fora do padrão `experimentos_*.csv` para o `compare.py` não misturar os dois datasets.
 
+**Testar a robustez do LApredict a commits gigantes** (precisa do dataset com as pastas `50k`, do ApacheJIT e dos resultados da grade, das janelas e do ApacheJIT):
+
+```bash
+python -m src.evaluation.lapredict_robustness
+```
+
+Compara o LApredict original com três versões que só mudam a escala do `la` antes da regressão, definidas em `src/models/lapredict_variants.py`: `log(1 + la)`, o `la` limitado ao percentil 99 do treino (teto) e a posição do `la` entre os commits de treino (posto). Roda as quatro no dataset do artigo (WP, CP e CP cronológico), nas janelas de seis meses e no ApacheJIT, conta em quantos casos o coeficiente do `la` sai negativo e compara cada versão com o original e com o LightGBM pelo Wilcoxon com Holm e pelo Cliff's delta (no dataset do artigo, com os 12 pares WP + CP). Também injeta de 1 a 100 commits gigantes sem defeito (100 mil linhas) no treino do WP de cada projeto, para ver a partir de quantos o modelo inverte. Gera `results/metrics/lapredict_robusto.csv`, `results/metrics/lapredict_robusto_testes.csv` e `results/metrics/lapredict_injecao.csv`.
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -399,6 +409,8 @@ Um caso à parte é o openstack até 2015. O LApredict tem AUC de 0,25 a 0,29 ne
 **Projeto a projeto, a vantagem nem sempre se separa do acaso:** o intervalo de 95% da diferença de AUC para o LApredict, com o bootstrap por semanas, fica todo acima de zero em só 28 dos 72 casos (4 árvores × 6 projetos × 3 cenários). No LightGBM são 3 dos 6 projetos no WP (go, jdt e platform) e 2 no CP e no CP cronológico (go e openstack). O go é o único projeto em que as quatro árvores ficam acima de zero nos três cenários, e o platform fica acima de zero com as quatro no WP. No qt e no gerrit, nenhum intervalo fica acima de zero, em nenhum modelo ou cenário. O LightGBM no qt WP, por exemplo, vai de −0,004 a +0,024. Nenhum intervalo fica todo abaixo de zero, ou seja, em nenhum caso o LApredict é melhor com segurança. O jdt tem os intervalos mais largos (cerca de 0,09), porque o teste tem só 656 commits. Os testes de cada projeto cobrem de 31 a 42 semanas, então o intervalo reflete uma janela de 7 a 10 meses. Sortear semanas inteiras deixa o intervalo 1,24 vez mais largo que sortear commits soltos (mediana dos 72 casos, de 0,84 a 1,75 vez), e com o bootstrap simples seriam 33 casos acima de zero, em vez de 28. Isso não contradiz a comparação final: o Wilcoxon junta os 12 pares e acha uma vantagem pequena, mas consistente (as árvores ganham em 9 a 11 dos 12). O bootstrap mostra que, olhando um projeto só, esse ganho de 0,01 a 0,03 de AUC muitas vezes cabe na variação de um teste de poucos meses. A figura `results/figures/bootstrap_auc.png` mostra os intervalos.
 
 **O resultado generaliza para o ApacheJIT:** nos 13 projetos Apache do ApacheJIT, com outros rótulos (o SZZ do PyDriller) e sem o `lt`, as quatro árvores superam o LApredict em AUC, PR-AUC, F1 e MCC (p ≤ 0,007 depois do Holm). O ganho é maior que no dataset do artigo: a AUC média do LightGBM é 0,817 contra 0,765 do LApredict (+0,052, contra +0,035 no artigo), e o MCC sobe de 0,259 para 0,410. O LightGBM ganha em 12 dos 13 projetos. A maior vantagem é no hive (+0,118) e no cassandra (+0,101), e a única derrota é no zookeeper (−0,018), o menor projeto, com 168 commits de teste. Em Popt e Recall@20%, como no dataset do artigo, as árvores ganham em 10 a 11 projetos, mas por pouco (+0,011 a +0,029), e o veredito é empate (p ≥ 0,13 depois do Holm). Um cuidado: em 12 dos 13 projetos (todos menos o ignite) a taxa de defeitos no teste é menor que no treino (no hadoop, 23% no treino e 3% no teste), porque os commits mais recentes ainda tiveram pouco tempo para ter um defeito encontrado e ligado a eles. Isso afeta os dois modelos igualmente, mas deixa o F1 e o MCC mais baixos do que seriam com rótulos completos.
+
+**O LApredict é frágil a commits gigantes, mas isso não muda a conclusão:** num teste controlado, bastam poucos commits enormes sem defeito no treino para o coeficiente do `la` ficar negativo e o LApredict inverter a ordem. Foram 1 commit de 100 mil linhas no jdt, 5 no go e no platform e 10 no qt, no openstack e no gerrit. Nos dados reais, isso aconteceu só nas 6 janelas do openstack até 2015. Não aconteceu em nenhum dos 18 casos do dataset do artigo, cujo treino do WP só tem 2 commits com mais de 20 mil linhas (no go), nem nos 13 projetos do ApacheJIT. A correção é simples: com `log(1 + la)` ou com o posto do `la`, o coeficiente fica positivo em todos os casos reais e mesmo com 100 commits gigantes injetados. O teto no percentil 99 resiste menos, porque falha quando os gigantes passam de 1% do treino (50 no jdt e 100 no platform). Porém, uma versão robusta não deixa o LApredict mais perto das árvores. Com uma feature só, a AUC depende apenas do sinal do coeficiente, porque a ordem dos commits é a do próprio `la`. Por isso, quando o original não inverte, as quatro versões têm a mesma AUC: 0,725 no dataset do artigo e 0,765 no ApacheJIT. A versão robusta só conserta os 6 pares invertidos, e a AUC média nas janelas passa de 0,685 para 0,728. Contra o LightGBM, todas as versões continuam perdendo, nos três datasets: em 11 dos 12 pares do artigo, em 63 dos 66 semestres e em 12 dos 13 projetos do ApacheJIT (p ≤ 0,004 depois do Holm, com Cliff's delta grande na AUC). Na prática, quem for usar o LApredict deveria aplicar o `log(1 + la)`, que não custa nada e evita a inversão, mas a vantagem das árvores continua a mesma.
 
 | Modelo | Encoder | AUC | PR-AUC | F1 | MCC | Popt |
 | --- | --- | --- | --- | --- | --- | --- |
