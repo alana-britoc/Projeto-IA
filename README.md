@@ -82,6 +82,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── balance_comparison.py # nenhum tratamento, class_weight e SMOTE
 │       ├── encoder_comparison.py # features de tempo com quatro encoders
 │       ├── time_windows.py   # avaliação em várias janelas de seis meses
+│       ├── bootstrap.py      # intervalo de confiança da diferença de AUC
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -276,6 +277,14 @@ python -m src.evaluation.time_windows
 ```
 
 Os resultados principais têm um só corte de teste por projeto, os 20% finais. Aqui o histórico completo desde 2011 é cortado em semestres (jan–jun e jul–dez), e cada semestre é um teste, com todo o histórico anterior no treino. A primeira janela começa depois de 2 anos de histórico, em janeiro de 2013. Semestres com menos de 200 commits ou menos de 20 commits com defeito ficam de fora. Os modelos são o LApredict e as quatro árvores, com os hiperparâmetros da busca do WP (seed 0), para não rodar a busca em cada janela. Como o limiar viria de uma validação dentro de cada janela, só entram as métricas que não dependem dele: AUC, PR-AUC, Popt e Recall@20%. Cada árvore é comparada com o LApredict pelo Wilcoxon com Holm e pelo Cliff's delta, com todos os pares projeto × janela. Gera `results/metrics/janelas.csv`, `results/metrics/testes_janelas.csv` e `results/figures/janelas_auc.png`, com a AUC de cada modelo em cada semestre e o período do teste do WP marcado.
+
+**Calcular o intervalo de confiança da diferença de AUC** para o LApredict (precisa do dataset):
+
+```bash
+python -m src.evaluation.bootstrap
+```
+
+O Wilcoxon junta os projetos, mas não diz se a vantagem é real num projeto específico. Aqui o LApredict e as quatro árvores são treinados uma vez em cada projeto e cenário (WP, CP e CP cronológico), com os hiperparâmetros da busca (seed 0), e o teste é sorteado com reposição 1000 vezes. Em cada sorteio, os mesmos commits valem para os dois modelos (bootstrap pareado), e o intervalo de 95% da diferença de AUC são os percentis 2,5 e 97,5. Commits próximos no tempo se parecem, então sortear commits soltos deixa o intervalo estreito demais. Por isso há dois sorteios: o simples, de commits, e o por semanas, que sorteia semanas inteiras de commits (de segunda a domingo). O resultado principal usa o por semanas. As probabilidades no teste ficam em `data/processed/probabilidades_teste.csv`, que não é versionado, e `--reuse` refaz só o sorteio a partir delas. Gera `results/metrics/bootstrap_auc.csv` e `results/figures/bootstrap_auc.png`.
 
 **Abrir o painel** no navegador:
 
