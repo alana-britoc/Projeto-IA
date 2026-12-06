@@ -83,6 +83,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── encoder_comparison.py # features de tempo com quatro encoders
 │       ├── time_windows.py   # avaliação em várias janelas de seis meses
 │       ├── bootstrap.py      # intervalo de confiança da diferença de AUC
+│       ├── apachejit_experiment.py # generalização no ApacheJIT
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -285,6 +286,14 @@ python -m src.evaluation.bootstrap
 ```
 
 O Wilcoxon junta os projetos, mas não diz se a vantagem é real num projeto específico. Aqui o LApredict e as quatro árvores são treinados uma vez em cada projeto e cenário (WP, CP e CP cronológico), com os hiperparâmetros da busca (seed 0), e o teste é sorteado com reposição 1000 vezes. Em cada sorteio, os mesmos commits valem para os dois modelos (bootstrap pareado), e o intervalo de 95% da diferença de AUC são os percentis 2,5 e 97,5. Commits próximos no tempo se parecem, então sortear commits soltos deixa o intervalo estreito demais. Por isso há dois sorteios: o simples, de commits, e o por semanas, que sorteia semanas inteiras de commits (de segunda a domingo). O resultado principal usa o por semanas. As probabilidades no teste ficam em `data/processed/probabilidades_teste.csv`, que não é versionado, e `--reuse` refaz só o sorteio a partir delas. Gera `results/metrics/bootstrap_auc.csv` e `results/figures/bootstrap_auc.png`.
+
+**Testar a generalização no ApacheJIT** (precisa do `apachejit_total.csv`, veja [`data/README.md`](data/README.md)):
+
+```bash
+python -m src.evaluation.apachejit_experiment --seeds 0 1 2 3 4
+```
+
+Roda o LApredict e as quatro árvores nos 13 projetos do ApacheJIT, com o mesmo procedimento da grade principal (o `run_one`): busca aleatória com 20 combinações, limiar nos 20% finais do treino e as mesmas métricas, só no cenário WP. O ApacheJIT não tem o `lt`, então as árvores usam 13 features. Cada árvore é comparada com o LApredict pelo Wilcoxon com Holm e pelo Cliff's delta, com os 13 projetos como pares (média das seeds), num experimento à parte, sem misturar com os 12 pares do dataset do artigo. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/apachejit_<modelo>.csv`, `results/metrics/apachejit_resumo.csv` e `results/metrics/apachejit_testes.csv`, fora do padrão `experimentos_*.csv` para o `compare.py` não misturar os dois datasets.
 
 **Abrir o painel** no navegador:
 
