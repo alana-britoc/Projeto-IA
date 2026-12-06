@@ -63,6 +63,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
 │   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
+│   │   ├── ensemble.py        # soft voting entre os quatro modelos de árvore
 │   │   ├── encoders.py        # encoders do dia da semana e da hora do commit
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
@@ -149,13 +150,21 @@ python -m src.evaluation.run_experiment --models random_forest svm --projects qt
 
 | Opção | Valores |
 | --- | --- |
-| `--models` | `lapredict`, `lr_jit`, `random_forest`, `hist_gradient_boosting`, `lightgbm`, `xgboost`, `svm`, `mlp` |
+| `--models` | `lapredict`, `lr_jit`, `random_forest`, `hist_gradient_boosting`, `lightgbm`, `xgboost`, `svm`, `mlp` e `ensemble` |
 | `--projects` | `qt`, `openstack`, `jdt`, `platform`, `gerrit`, `go` |
 | `--settings` | `WP`, `CP`, `CP_crono` |
 | `--seeds` | uma ou mais seeds inteiras |
 | `--n-iter` | combinações testadas na busca de hiperparâmetros (padrão 20, 0 desliga) |
 
 Cada modelo é salvo em `results/metrics/experimentos_<modelo>.csv`. Rodar de novo a mesma combinação substitui só aquela linha. Os CSVs versionados foram gerados com as seeds 0 a 4.
+
+**Rodar o ensemble** (#47), que faz a média das probabilidades do LightGBM, XGBoost, Random Forest e HistGradientBoosting (soft voting):
+
+```bash
+python -m src.evaluation.run_experiment --models ensemble --seeds 0 1 2 3 4
+```
+
+O ensemble não roda busca de hiperparâmetros. Cada modelo usa os `best_params` que a busca achou para aquele projeto, cenário e seed, lidos dos `experimentos_<modelo>.csv`, então esses quatro modelos precisam ter rodado antes com as mesmas seeds. O limiar, as métricas e o arquivo de saída (`experimentos_ensemble.csv`) seguem o resto da grade, e o `compare.py` inclui o ensemble sozinho. O stacking ficou de fora: o `StackingClassifier` não aceita o `TimeSeriesSplit`, e com `KFold` o meta-modelo veria commits do futuro. Nos gráficos o ensemble é preto, porque as 8 cores da paleta já estão em uso.
 
 **Calcular as métricas do DeepJIT e do CC2Vec** a partir das predições publicadas pelos autores. É preciso clonar o [repositório dos autores](https://github.com/ZZR0/ISSTA21-JIT-DP) ao lado deste projeto:
 
