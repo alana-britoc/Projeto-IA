@@ -83,3 +83,21 @@ def test_historico_que_nao_termina_no_teste_da_erro(raw):
     df.to_csv(raw / "qt" / "50k" / "qt_k_feature.csv", index=False)
     with pytest.raises(ValueError):
         loader.load_history("qt")
+
+
+def test_features_de_tempo_vem_da_data_em_utc(raw):
+    df = _commits(10, 0, 1.0)
+    # sexta 05/01/2024 18:30 e domingo 07/01/2024 23:59, em UTC
+    df["date"] = [1704479400, 1704671940] * 5
+    df.to_csv(raw / "qt" / "qt_k_feature.csv", index=False)
+    d = loader.load_split("qt", "WP", loader.FEATURES + loader.TIME_FEATURES)
+    assert d["X_train"].shape[1] == 16
+    assert d["X_train"][:2, -2:].tolist() == [[4, 18], [6, 23]]
+    # o padrao continua so com as de Kamei
+    assert loader.load_split("qt", "WP")["X_train"].shape[1] == 14
+
+
+@pytest.mark.parametrize("rotulo", ["bug", "__"])
+def test_rotulo_nao_entra_como_feature(raw, rotulo):
+    with pytest.raises(ValueError):
+        loader.load_split("qt", "WP", loader.FEATURES + [rotulo])

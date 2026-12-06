@@ -57,12 +57,13 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── resultados.py         # página de resultados
 │   ├── dashboard.py          # dados e gráficos da página de resultados
 │   ├── simulador.py          # página do simulador de commit
-│   ├── data/loader.py        # leitura dos CSVs e divisão WP, CP e CP cronológico
+│   ├── data/loader.py        # leitura dos CSVs, divisão WP, CP e CP cronológico e features de tempo
 │   ├── preprocessing/        # padronização das features
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
 │   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
+│   │   ├── encoders.py        # encoders do dia da semana e da hora do commit
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
 │   └── evaluation/
@@ -78,6 +79,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── learning_curve.py # curva de aprendizado com o histórico completo
 │       ├── search_comparison.py # busca aleatória, grid, AG e PSO com o mesmo orçamento
 │       ├── balance_comparison.py # nenhum tratamento, class_weight e SMOTE
+│       ├── encoder_comparison.py # features de tempo com quatro encoders
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -247,6 +249,16 @@ O SMOTE fica num `Pipeline` do `imbalanced-learn`, que só gera exemplos no `fit
 
 A tabela separa os projetos desbalanceados (gerrit 11,9% de commits com defeito, qt 15%, openstack 26% e platform 36,8%) dos equilibrados (go 42,8% e jdt 48,9%). O class_weight e o SMOTE são comparados com nenhum tratamento pelo Wilcoxon com Holm e pelo Cliff's delta, nos 12 pares e só nos 8 pares dos desbalanceados. Os equilibrados têm só 4 pares, e com 4 o Wilcoxon nunca chega a p < 0,05, então eles aparecem só na tabela. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/balanceamento_<modelo>.csv`, fora do padrão `experimentos_*.csv` para não entrar como modelo no `compare.py`, `results/metrics/resumo_balanceamento.csv` e `results/metrics/testes_balanceamento.csv`.
 
+**Testar features de tempo com encoders** (precisa do dataset):
+
+```bash
+python -m src.evaluation.encoder_comparison --seeds 0 1 2 3 4
+```
+
+As 14 features de Kamei são todas numéricas, então não há o que codificar nelas. Este experimento cria duas features categóricas a partir da data do commit, o dia da semana e a hora, e compara quatro encoders, definidos em `src/models/encoders.py`: ordinal, one-hot, target encoding (`TargetEncoder` do scikit-learn) e seno/cosseno, que deixa domingo perto de segunda e 23h perto de 0h. No `load_split`, as features de tempo só entram quando pedidas (`FEATURES + TIME_FEATURES`), e o padrão continua só com as de Kamei. A data está em UTC, então a hora não é a hora local de quem fez o commit. A coluna `__` dos CSVs é igual ao `bug` em todas as linhas, e o `load_split` dá erro se ela for pedida como feature.
+
+Roda no LightGBM e no LR-JIT, porque uma árvore lida bem com o ordinal e o encoder deve pesar mais no modelo linear. O encoder fica num `Pipeline` antes do modelo e só aprende com o treino de cada ajuste, o que importa no target encoding, que usa o rótulo. O resto é igual ao `run_experiment`: busca aleatória com 20 combinações, limiar nos 20% finais do treino e o mesmo teste, nos 6 projetos, em WP e CP. Cada encoder é comparado com o modelo só com as features de Kamei pelo Wilcoxon com Holm e pelo Cliff's delta, em 12 pares. É um experimento à parte, e os resultados principais continuam só com as features de Kamei. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/encoders_<modelo>.csv`, `results/metrics/resumo_encoders.csv`, `results/metrics/testes_encoders.csv`, `results/metrics/defeitos_por_dia.csv`, com a taxa de commits com defeito em cada dia da semana, e `results/figures/encoders.png`.
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -338,6 +350,25 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 | Random Forest | SMOTE | 0,762 | 0,376 | 0,419 | 0,293 | 0,719 | 0,621 | 0,302 |
 
 Média das seeds 0 a 4 em WP e CP. Desb. = gerrit, qt, openstack e platform (de 11,9% a 36,8% de commits com defeito); equil. = go e jdt (42,8% e 48,9%). Os testes completos estão em `results/metrics/testes_balanceamento.csv`.
+
+**Dia e hora do commit não ajudam:** acrescentar o dia da semana e a hora às 14 features de Kamei não melhora o LightGBM nem o LR-JIT, com nenhum dos quatro encoders e em nenhuma métrica. Todos os testes contra o modelo só com Kamei dão empate. No LightGBM, a AUC muda no máximo 0,0005 e os quatro encoders dão praticamente o mesmo resultado. No LR-JIT, onde se esperava mais diferença, todos ficam um pouco abaixo do modelo só com Kamei, sem diferença significativa. O ordinal é o que menos perde (−0,0017 de AUC), e o one-hot, com 31 colunas novas, o que mais perde (−0,0047). A perda vem do CP: no LR-JIT, a AUC cai 0,008 em média no CP e sobe 0,001 no WP, e no platform CP o one-hot, o target encoding e o seno/cosseno perdem cerca de 0,04. Uma explicação provável é que o padrão de dia e hora aprendido nos outros projetos não vale para o projeto de teste. O sinal também é fraco nos dados. A sexta é o dia com mais defeitos no qt, no platform e no gerrit (empatada com a quarta no gerrit), como em Śliwerski, Zimmermann e Zeller (2005), mas só de 0,7 a 2,2 pontos percentuais acima da média do projeto, e nos outros três projetos ela não se destaca. No jdt, os commits de sábado e domingo têm mais defeitos (61% e 63%, contra 49% no total), mas são poucos.
+
+| Modelo | Encoder | AUC | PR-AUC | F1 | MCC | Popt |
+| --- | --- | --- | --- | --- | --- | --- |
+| LightGBM | — (só Kamei) | 0,750 | 0,481 | 0,489 | 0,296 | 0,882 |
+| LightGBM | ordinal | 0,749 | 0,480 | 0,488 | 0,298 | 0,882 |
+| LightGBM | one-hot | 0,749 | 0,481 | 0,489 | 0,297 | 0,882 |
+| LightGBM | target encoding | 0,749 | 0,479 | 0,490 | 0,300 | 0,882 |
+| LightGBM | seno/cosseno | 0,750 | 0,478 | 0,487 | 0,295 | 0,883 |
+| LR-JIT | — (só Kamei) | 0,678 | 0,420 | 0,449 | 0,214 | 0,869 |
+| LR-JIT | ordinal | 0,677 | 0,419 | 0,452 | 0,209 | 0,869 |
+| LR-JIT | one-hot | 0,674 | 0,416 | 0,445 | 0,200 | 0,870 |
+| LR-JIT | target encoding | 0,675 | 0,417 | 0,446 | 0,202 | 0,870 |
+| LR-JIT | seno/cosseno | 0,675 | 0,417 | 0,444 | 0,198 | 0,870 |
+
+Média das seeds 0 a 4 nos 6 projetos, em WP e CP. A taxa de defeitos por dia da semana está em `results/metrics/defeitos_por_dia.csv`, e os testes completos em `results/metrics/testes_encoders.csv`.
+
+![Encoders das features de tempo](results/figures/encoders.png)
 
 As tabelas completas, os testes estatísticos e as limitações estão em [`results/comparacao.md`](results/comparacao.md).
 

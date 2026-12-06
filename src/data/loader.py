@@ -6,6 +6,8 @@
 - CP_crono (#24): o mesmo teste do CP, mas o treino so tem os commits de k_train.csv com
   data anterior ao primeiro commit de teste. No CP do artigo parte do treino e mais recente
   que o teste, o que nao seria possivel num uso real.
+
+As features de tempo (#50) sao opcionais: e so pedir weekday e hour junto com as de Kamei.
 """
 from pathlib import Path
 
@@ -18,10 +20,23 @@ PROJECTS = ["qt", "openstack", "jdt", "platform", "gerrit", "go"]
 FEATURES = ["ns", "nd", "nf", "entrophy", "la", "ld", "lt", "fix",
             "ndev", "age", "nuc", "exp", "rexp", "sexp"]
 SETTINGS = ["WP", "CP", "CP_crono"]
+TIME_FEATURES = ["weekday", "hour"]
+# o __ e igual ao bug em todas as linhas, entao vazaria o rotulo
+LABEL = {"bug", "__"}
+
+
+def with_time(df):
+    """Dia da semana (0 = segunda) e hora do commit. O date e UTC, nao a hora local do autor."""
+    t = pd.to_datetime(df["date"], unit="s", utc=True)
+    return df.assign(weekday=t.dt.day_of_week, hour=t.dt.hour)
 
 
 def _clean(df, features):
     """Mesmo pré-processamento do original: bool -> int, NaN -> média do próprio arquivo."""
+    if LABEL & set(features):
+        raise ValueError(f"{', '.join(sorted(LABEL & set(features)))} é o rótulo, não feature")
+    if set(TIME_FEATURES) & set(features):
+        df = with_time(df)
     X = df[features].replace({True: 1, False: 0}).astype(float)
     X = X.fillna(X.mean())
     y = (df["bug"].astype(int) > 0).astype(int).to_numpy()
