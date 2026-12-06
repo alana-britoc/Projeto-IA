@@ -86,9 +86,24 @@ def run_project(project, d, models=MODELS, seed=0, metrics_dir=METRICS_DIR):
             model = fit(model_name, params[model_name], d["X"][train][:, cols], d["y"][train],
                         seed)
             prob = model.predict_proba(d["X"][test][:, cols])[:, 1]
-            rows.append({"model": model_name, **info,
-                         **evaluate(y_test, prob, d["effort"][test])})
+            row = {"model": model_name, **info, **evaluate(y_test, prob, d["effort"][test])}
+            if model_name == BASELINE:
+                # no openstack ate 2015, commits de dezenas de milhares de linhas sem defeito
+                # deixam o coeficiente do la negativo, e o LApredict inverte a ordem
+                row["coef_la"] = float(model[-1].coef_.ravel()[0])
+            rows.append(row)
     return rows
+
+
+def inverted(res, baseline=BASELINE):
+    """Pares projeto x janela em que o coeficiente do la no LApredict saiu negativo."""
+    base = res[(res["model"] == baseline) & (res["coef_la"] < 0)]
+    return set(zip(base["project"], base["janela"]))
+
+
+def drop_pairs(res, pairs):
+    keep = [(p, j) not in pairs for p, j in zip(res["project"], res["janela"])]
+    return res[keep]
 
 
 def gains(res, baseline=BASELINE):
@@ -152,16 +167,22 @@ def main():
         print(f"{project:9} ok", flush=True)
     res = pd.DataFrame(rows)
     res.to_csv(OUTPUT, index=False)
-    t = tests(res)
+    inv = inverted(res)
+    t = pd.concat([tests(res).assign(pares="todos"),
+                   tests(drop_pairs(res, inv)).assign(pares="sem LApredict invertido")],
+                  ignore_index=True)
     t.to_csv(TESTS, index=False)
 
     n = res[res["model"] == BASELINE].groupby("project").size()
     print(f"\n{n.sum()} pares projeto x janela: " + ", ".join(f"{p} {k}" for p, k in n.items()))
+    print(f"LApredict com coeficiente do la negativo em {len(inv)} pares: {sorted(inv)}")
     print("\nTestes contra o LApredict:")
-    print(t[["metric", "model", "n", "wins", "losses", "mean_diff", "p_holm", "delta",
+    print(t[["pares", "metric", "model", "n", "wins", "losses", "mean_diff", "p_holm", "delta",
              "magnitude", "verdict"]].round(4).to_string(index=False))
     print("\nGanho médio de AUC sobre o LApredict por ano:")
     print(by_year(res).round(3).to_string())
+    print("\nO mesmo, sem as janelas com o LApredict invertido:")
+    print(by_year(drop_pairs(res, inv)).round(3).to_string())
     fig = plots.plot_time_windows(res, wp_test_starts(list(n.index)))
     print(f"\nSalvo em {OUTPUT}, {TESTS} e {fig}")
 
