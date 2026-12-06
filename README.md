@@ -23,7 +23,7 @@ Predição de defeitos *just-in-time* (JIT) tenta prever, no momento do commit, 
 
 O artigo-base comparou modelos de deep learning (DeepJIT e CC2Vec) com modelos simples. A conclusão foi que o LApredict, uma regressão logística que usa só o número de linhas adicionadas (`la`), fica no mesmo nível ou acima dos modelos profundos.
 
-**Objetivo:** reproduzir os baselines do artigo e testar se outros modelos clássicos de Machine Learning superam o LApredict nas mesmas condições. Os modelos testados são Random Forest, HistGradientBoosting, LightGBM, XGBoost, SVM e MLP, todos com as 14 features de Kamei.
+**Objetivo:** reproduzir os baselines do artigo e testar se outros modelos clássicos de Machine Learning superam o LApredict nas mesmas condições. Os modelos testados são Random Forest, HistGradientBoosting, LightGBM, XGBoost, SVM e MLP, todos com as 14 features de Kamei, e um ensemble com soft voting entre os quatro modelos de árvore.
 
 **Dados:** commits de seis projetos open source (qt, openstack, jdt, platform, gerrit e go), disponibilizados pelos autores do artigo. Cada commit tem 14 features de Kamei e um rótulo indicando se introduziu defeito. A origem e o formato estão em [`data/README.md`](data/README.md).
 
@@ -63,6 +63,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
 │   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
+│   │   ├── ensemble.py        # soft voting entre os quatro modelos de árvore
 │   │   ├── encoders.py        # encoders do dia da semana e da hora do commit
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
@@ -149,13 +150,21 @@ python -m src.evaluation.run_experiment --models random_forest svm --projects qt
 
 | Opção | Valores |
 | --- | --- |
-| `--models` | `lapredict`, `lr_jit`, `random_forest`, `hist_gradient_boosting`, `lightgbm`, `xgboost`, `svm`, `mlp` |
+| `--models` | `lapredict`, `lr_jit`, `random_forest`, `hist_gradient_boosting`, `lightgbm`, `xgboost`, `svm`, `mlp` e `ensemble` |
 | `--projects` | `qt`, `openstack`, `jdt`, `platform`, `gerrit`, `go` |
 | `--settings` | `WP`, `CP`, `CP_crono` |
 | `--seeds` | uma ou mais seeds inteiras |
 | `--n-iter` | combinações testadas na busca de hiperparâmetros (padrão 20, 0 desliga) |
 
 Cada modelo é salvo em `results/metrics/experimentos_<modelo>.csv`. Rodar de novo a mesma combinação substitui só aquela linha. Os CSVs versionados foram gerados com as seeds 0 a 4.
+
+**Rodar o ensemble** (#47), que faz a média das probabilidades do LightGBM, XGBoost, Random Forest e HistGradientBoosting (soft voting):
+
+```bash
+python -m src.evaluation.run_experiment --models ensemble --seeds 0 1 2 3 4
+```
+
+O ensemble não roda busca de hiperparâmetros. Cada modelo usa os `best_params` que a busca achou para aquele projeto, cenário e seed, lidos dos `experimentos_<modelo>.csv`, então esses quatro modelos precisam ter rodado antes com as mesmas seeds. O limiar, as métricas e o arquivo de saída (`experimentos_ensemble.csv`) seguem o resto da grade, e o `compare.py` inclui o ensemble sozinho. O stacking ficou de fora: o `StackingClassifier` não aceita o `TimeSeriesSplit`, e com `KFold` o meta-modelo veria commits do futuro. Nos gráficos o ensemble é preto, porque as 8 cores da paleta já estão em uso.
 
 **Calcular as métricas do DeepJIT e do CC2Vec** a partir das predições publicadas pelos autores. É preciso clonar o [repositório dos autores](https://github.com/ZZR0/ISSTA21-JIT-DP) ao lado deste projeto:
 
@@ -302,6 +311,7 @@ Os mesmos testes rodam automaticamente no GitHub Actions em todo PR e em todo pu
 
 | Modelo | AUC WP | AUC CP | AUC CP cronológico |
 | --- | --- | --- | --- |
+| Ensemble (soft voting) | 0,761 | 0,741 | 0,738 |
 | LightGBM | 0,760 | 0,740 | 0,738 |
 | Random Forest | 0,758 | 0,737 | 0,732 |
 | XGBoost | 0,757 | 0,739 | 0,737 |
@@ -316,9 +326,9 @@ Os mesmos testes rodam automaticamente no GitHub Actions em todo PR e em todo pu
 
 Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média publicada no artigo (0,725). DeepJIT, CC2Vec e DBN-JIT não têm CP cronológico, porque os números vêm do artigo e das predições dos autores.
 
-**Como no artigo (WP + CP):** LightGBM, XGBoost, Random Forest e HistGradientBoosting superam o LApredict com diferença significativa em AUC, F1, MCC, Popt e Recall@20%, e todos menos o Random Forest também em PR-AUC. O ganho é pequeno, de 0,01 a 0,035 de AUC. O MLP empata com o LApredict em todas as métricas, e SVM, LR-JIT e os modelos de deep learning perdem em AUC, o que confirma a conclusão do artigo.
+**Como no artigo (WP + CP):** LightGBM, XGBoost, Random Forest, HistGradientBoosting e o ensemble dos quatro superam o LApredict com diferença significativa em AUC, F1, MCC, Popt e Recall@20%, e todos menos o Random Forest também em PR-AUC. O ganho é pequeno, de 0,01 a 0,035 de AUC. O MLP empata com o LApredict em todas as métricas, e SVM, LR-JIT e os modelos de deep learning perdem em AUC, o que confirma a conclusão do artigo.
 
-**No cenário realista (WP + CP cronológico):** a vantagem das árvores se mantém em AUC, PR-AUC, Popt e Recall@20%, e em MCC para todas menos o Random Forest. Em F1, nenhum modelo supera o LApredict. Do CP para o CP cronológico, a AUC das árvores cai no máximo 0,005, mesmo com o treino do jdt reduzido a 21%.
+**No cenário realista (WP + CP cronológico):** a vantagem das árvores e do ensemble se mantém em AUC, PR-AUC, Popt e Recall@20%, e em MCC só para o LightGBM e o HistGradientBoosting. O XGBoost, que superava em MCC antes da entrada do ensemble, passou a empatar (p = 0,056 depois do Holm), porque com um modelo a mais a correção de Holm fica mais rígida. Em F1, nenhum modelo supera o LApredict. Do CP para o CP cronológico, a AUC das árvores cai no máximo 0,005, mesmo com o treino do jdt reduzido a 21%.
 
 **Métricas de esforço:** revisar do menor commit para o maior, sem modelo nenhum, já dá Popt 0,872. As árvores chegam a 0,883, e o LApredict fica praticamente na referência (0,872).
 
@@ -352,6 +362,8 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 Média das seeds 0 a 4 em WP e CP. Desb. = gerrit, qt, openstack e platform (de 11,9% a 36,8% de commits com defeito); equil. = go e jdt (42,8% e 48,9%). Os testes completos estão em `results/metrics/testes_balanceamento.csv`.
 
 **Dia e hora do commit não ajudam:** acrescentar o dia da semana e a hora às 14 features de Kamei não melhora o LightGBM nem o LR-JIT, com nenhum dos quatro encoders e em nenhuma métrica. Todos os testes contra o modelo só com Kamei dão empate. No LightGBM, a AUC muda no máximo 0,0005 e os quatro encoders dão praticamente o mesmo resultado. No LR-JIT, onde se esperava mais diferença, todos ficam um pouco abaixo do modelo só com Kamei, sem diferença significativa. O ordinal é o que menos perde (−0,0017 de AUC), e o one-hot, com 31 colunas novas, o que mais perde (−0,0047). A perda vem do CP: no LR-JIT, a AUC cai 0,008 em média no CP e sobe 0,001 no WP, e no platform CP o one-hot, o target encoding e o seno/cosseno perdem cerca de 0,04. Uma explicação provável é que o padrão de dia e hora aprendido nos outros projetos não vale para o projeto de teste. O sinal também é fraco nos dados. A sexta é o dia com mais defeitos no qt, no platform e no gerrit (empatada com a quarta no gerrit), como em Śliwerski, Zimmermann e Zeller (2005), mas só de 0,7 a 2,2 pontos percentuais acima da média do projeto, e nos outros três projetos ela não se destaca. No jdt, os commits de sábado e domingo têm mais defeitos (61% e 63%, contra 49% no total), mas são poucos.
+
+**Juntar os quatro modelos de árvore não ajuda:** o ensemble com soft voting (média das probabilidades do LightGBM, XGBoost, Random Forest e HistGradientBoosting, cada um com os hiperparâmetros da sua busca) tem a maior AUC média, mas empata com o LightGBM sozinho em todas as métricas e nos dois cenários. A diferença média de AUC é de +0,0014 como no artigo e +0,0007 no cenário realista, o ensemble ganha em 8 e 7 dos 12 pares, nenhum Wilcoxon chega a p < 0,05 mesmo antes do Holm, e o Cliff's delta é negligível em todas as métricas. No PR-AUC ele fica até um pouco abaixo (−0,0004). Contra o LApredict, ele supera em todas as métricas como no artigo, e no cenário realista em AUC, PR-AUC, Popt e Recall@20%, com empate em F1 e MCC. Era o esperado: os quatro modelos são árvores com as mesmas 14 features e AUC entre 0,754 e 0,760, então erram nos mesmos commits e a média quase não muda a ordenação. O custo é maior: o treino leva 9,6 s em média, contra 1,1 s do LightGBM, e o ensemble ainda depende das buscas dos quatro modelos. Para este problema, o LightGBM sozinho é suficiente.
 
 | Modelo | Encoder | AUC | PR-AUC | F1 | MCC | Popt |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -22,7 +22,7 @@ COMPARISON_NAMES = {"WP+CP": "WP + CP (como no artigo)",
 MODEL_NAMES = {"lapredict": "LApredict", "lr_jit": "LR-JIT", "random_forest": "Random Forest",
                "hist_gradient_boosting": "HistGradientBoosting", "lightgbm": "LightGBM",
                "xgboost": "XGBoost", "svm": "SVM", "mlp": "MLP", "deepjit": "DeepJIT",
-               "cc2vec": "CC2Vec", "dbn_jit": "DBN-JIT"}
+               "cc2vec": "CC2Vec", "dbn_jit": "DBN-JIT", "ensemble": "Ensemble (soft voting)"}
 VERDICT_COLORS = {"supera": "#1baf7a", "empate": "#b4b2a9", "perde": "#eb6834"}
 _LABEL = f"({MODEL_NAMES}[datum.value] || datum.value)"
 

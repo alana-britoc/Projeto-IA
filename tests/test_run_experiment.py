@@ -159,3 +159,37 @@ def test_cada_modelo_salva_no_proprio_arquivo(output):
     run_experiment.save({**base, "model": "b", "auc": 0.2})
     assert pd.read_csv(output / "experimentos_a.csv")["auc"].tolist() == [0.1]
     assert pd.read_csv(output / "experimentos_b.csv")["auc"].tolist() == [0.2]
+
+
+def _experimentos_dos_membros(pasta, project="qt", setting="WP", seed=0):
+    from src.models.ensemble import MEMBERS
+    for model in MEMBERS:
+        params = {"n_estimators": 20} if model != "hist_gradient_boosting" else {"max_iter": 20}
+        pd.DataFrame([{"model": model, "project": project, "setting": setting, "seed": seed,
+                       "best_params": json.dumps(params)}]).to_csv(
+            pasta / f"experimentos_{model}.csv", index=False)
+
+
+def test_run_one_do_ensemble_nao_roda_busca(output, monkeypatch):
+    _experimentos_dos_membros(output)
+    monkeypatch.setattr(run_experiment, "tune",
+                        lambda *a, **k: pytest.fail("o ensemble nao pode rodar busca"))
+    row = run_experiment.run_one("ensemble", "qt", "WP", 0)
+    assert row["model"] == "ensemble"
+    assert row["n_iter"] == 0 and row["cv_auc"] is None
+    assert 0 <= row["auc"] <= 1 and 0 <= row["threshold"] <= 1
+
+
+def test_run_one_do_ensemble_recusa_balanceamento_e_encoder(output):
+    _experimentos_dos_membros(output)
+    with pytest.raises(ValueError):
+        run_experiment.run_one("ensemble", "qt", "WP", 0, balance="smote")
+    with pytest.raises(ValueError):
+        run_experiment.run_one("ensemble", "qt", "WP", 0, encoder="onehot")
+
+
+def test_main_roda_o_ensemble_pela_linha_de_comando(output, monkeypatch):
+    _experimentos_dos_membros(output)
+    run_main(monkeypatch, "--models", "ensemble", "--projects", "qt", "--settings", "WP")
+    salvo = pd.read_csv(output / "experimentos_ensemble.csv")
+    assert list(salvo["model"]) == ["ensemble"]

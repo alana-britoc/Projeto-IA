@@ -26,7 +26,11 @@ AXIS = "#c3c2b7"
 # que sobe de posicao nao repinta os outros. Os 8 modelos do grupo usam as 8 cores da paleta
 MODEL_COLORS = {"lapredict": PALETTE[0], "random_forest": PALETTE[1],
                 "hist_gradient_boosting": PALETTE[2], "mlp": PALETTE[3], "lightgbm": PALETTE[4],
-                "xgboost": PALETTE[5], "svm": PALETTE[6], "lr_jit": PALETTE[7]}
+                "xgboost": PALETTE[5], "svm": PALETTE[6], "lr_jit": PALETTE[7],
+                # o ensemble (#47) e o 9o modelo e nao cabe na paleta. Fica em preto, que e a cor
+                # mais escura e por isso se separa de todas (DeltaE OKLab >= 28 com as 8 cores e os
+                # cinzas, tambem simulando daltonismo). Faz sentido: e a combinacao das arvores
+                "ensemble": INK}
 # os modelos de deep learning do artigo sao referencia: ficam em cinza, e como cinza nao
 # separa bem tres series, cada um tem tambem uma forma (painel) ou hachura (barras)
 REFERENCE_COLORS = {"deepjit": "#52514e", "cc2vec": "#807f78", "dbn_jit": "#aeada4"}
@@ -200,7 +204,7 @@ def plot_effect_sizes(tests, baseline="lapredict", path=None, scenario=None):
 
 MODEL_NAMES = {"random_forest": "Random Forest", "hist_gradient_boosting": "HistGradientBoosting",
                "lapredict": "LApredict", "lightgbm": "LightGBM", "xgboost": "XGBoost",
-               "lr_jit": "LR-JIT"}
+               "lr_jit": "LR-JIT", "ensemble": "Ensemble"}
 
 
 def plot_feature_importance(imp, path=None):
