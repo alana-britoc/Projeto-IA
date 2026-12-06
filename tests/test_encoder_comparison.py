@@ -73,9 +73,31 @@ def test_main_roda_e_salva_as_tabelas(tmp_path, monkeypatch):
     monkeypatch.setattr(ec, "SUMMARY", tmp_path / "resumo.csv")
     monkeypatch.setattr(ec, "TESTS", tmp_path / "testes.csv")
     monkeypatch.setattr(ec.plots, "FIGURES_DIR", tmp_path)
+    monkeypatch.setattr(ec, "DAYS_FILE", tmp_path / "dias.csv")
+    monkeypatch.setattr(ec, "RAW", _raw(tmp_path))
     monkeypatch.setattr("sys.argv", ["encoder_comparison", "--models", "lightgbm"])
     ec.main()
     assert len(pd.read_csv(tmp_path / "encoders_lightgbm.csv")) == len(PROJECTS) * 2 * 5
     assert len(pd.read_csv(tmp_path / "resumo.csv")) == 5
     assert len(pd.read_csv(tmp_path / "testes.csv")) == len(ec.METRICS) * 4
     assert (tmp_path / "encoders.png").exists()
+    assert len(pd.read_csv(tmp_path / "dias.csv")) == len(PROJECTS)
+
+
+def _raw(tmp_path):
+    # 14 commits por projeto: dois por dia, de segunda 01/01/2024 a domingo 14/01, em UTC.
+    # so os de sexta tem defeito
+    datas = [1704067200 + 86400 * i for i in range(14)]
+    for p in PROJECTS:
+        (tmp_path / "raw" / p).mkdir(parents=True)
+        pd.DataFrame({"date": datas, "bug": [int(i % 7 == 4) for i in range(14)]}).to_csv(
+            tmp_path / "raw" / p / f"{p}_k_feature.csv", index=False)
+    return tmp_path / "raw"
+
+
+def test_defeitos_por_dia(tmp_path, monkeypatch):
+    monkeypatch.setattr(ec, "RAW", _raw(tmp_path))
+    dias = ec.defects_by_day(["qt"]).set_index("project")
+    assert dias.loc["qt", "sex"] == 1
+    assert dias.loc["qt", ["seg", "ter", "qua", "qui", "sáb", "dom"]].sum() == 0
+    assert dias.loc["qt", "todos"] == pytest.approx(2 / 14)

@@ -10,7 +10,7 @@ import argparse
 
 import pandas as pd
 
-from src.data.loader import PROJECTS
+from src.data.loader import PROJECTS, RAW, with_time
 from src.evaluation import plots
 from src.evaluation.compare import METRICS_DIR, verdict
 from src.evaluation.metrics import METRIC_NAMES
@@ -27,6 +27,8 @@ METRICS = list(METRIC_NAMES)
 KEYS = ["model", "project", "setting", "seed", "encoder"]
 SUMMARY = METRICS_DIR / "resumo_encoders.csv"
 TESTS = METRICS_DIR / "testes_encoders.csv"
+DAYS_FILE = METRICS_DIR / "defeitos_por_dia.csv"
+DAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
 def output_path(model_name, metrics_dir=METRICS_DIR):
@@ -99,6 +101,18 @@ def compare_to_kamei(res, metric):
     return out
 
 
+def defects_by_day(projects=PROJECTS):
+    """Taxa de commits com defeito em cada dia da semana, no CSV do WP de cada projeto."""
+    rows = []
+    for project in projects:
+        df = with_time(pd.read_csv(RAW / project / f"{project}_k_feature.csv"))
+        bug = df["bug"] > 0
+        rate = bug.groupby(df["weekday"]).mean()
+        rows.append({"project": project, **{d: rate.get(i) for i, d in enumerate(DAYS)},
+                     "todos": bug.mean()})
+    return pd.DataFrame(rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -118,11 +132,14 @@ def main():
     tests = pd.concat([compare_to_kamei(res, m) for m in METRICS], ignore_index=True)
     summ.to_csv(SUMMARY, index=False)
     tests.to_csv(TESTS, index=False)
+    days = defects_by_day(args.projects)
+    days.to_csv(DAYS_FILE, index=False)
     fig = plots.plot_encoder_comparison(res, NAMES)
     print("\n" + summ.to_string(index=False, float_format="%.4f"))
     print("\n" + tests[["metric", "model", "encoder", "median_diff", "wins", "losses", "p_holm",
                         "delta", "verdict"]].to_string(index=False, float_format="%.4f"))
-    print("Salvo em " + ", ".join(str(p) for p in (SUMMARY, TESTS, fig)))
+    print("\n" + days.to_string(index=False, float_format="%.3f"))
+    print("Salvo em " + ", ".join(str(p) for p in (SUMMARY, TESTS, DAYS_FILE, fig)))
 
 
 if __name__ == "__main__":
