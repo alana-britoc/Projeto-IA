@@ -132,3 +132,33 @@ def test_grafico_das_janelas(tmp_path):
     from src.evaluation import plots
     path = plots.plot_time_windows(res, {"qt": T("2014-01-01")}, tmp_path / "j.png")
     assert path.exists() and path.stat().st_size > 0
+
+
+def test_registra_o_coeficiente_do_la_so_no_lapredict(metrics_dir):
+    res = pd.DataFrame(tw.run_project("qt", _linha_do_tempo(), ["lapredict", "lightgbm"], 0,
+                                      metrics_dir))
+    base = res[res["model"] == "lapredict"]
+    # no dado sintetico o defeito cresce com o la
+    assert (base["coef_la"] > 0).all()
+    assert res[res["model"] == "lightgbm"]["coef_la"].isna().all()
+
+
+def test_lapredict_invertido_por_commits_gigantes_sem_defeito(metrics_dir):
+    # o caso do openstack: poucos commits enormes sem defeito viram o sinal do coeficiente
+    d = _linha_do_tempo()
+    la = FEATURES.index("la")
+    gigantes = np.arange(0, 600, 60)
+    d["X"][gigantes, la] = 1e6
+    d["y"][gigantes] = 0
+    res = pd.DataFrame(tw.run_project("qt", d, ["lapredict"], 0, metrics_dir))
+    assert (res["coef_la"] < 0).any()
+    assert tw.inverted(res) == set(zip(res.loc[res["coef_la"] < 0, "project"],
+                                       res.loc[res["coef_la"] < 0, "janela"]))
+
+
+def test_drop_pairs_tira_o_par_de_todos_os_modelos():
+    res = _resultado()
+    sem = tw.drop_pairs(res, {("qt", "2013-1")})
+    assert len(sem) == len(res) - 3
+    assert not ((sem["project"] == "qt") & (sem["janela"] == "2013-1")).any()
+    assert tw.tests(sem).query("metric == 'auc' and model == 'lightgbm'")["n"].item() == 11
