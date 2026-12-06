@@ -40,6 +40,7 @@ SINCE, UNTIL = "2016-01-01", "2021-01-01"
 BLAME_SINCE = "2015-06-01"
 # correcao que mexe em muitos arquivos (ex.: vendoring) nao e uma correcao pontual
 MAX_FILES = 100
+RANGES_PER_CALL = 50
 PROCESSED = ROOT / "data" / "processed"
 ISSUES_CACHE = PROCESSED / "go_issues.json"
 LABELS_CACHE = PROCESSED / "go_rotulos_szz.csv"
@@ -101,13 +102,24 @@ def blame_fix(repo_dir, sha, refined):
         return set()
     found = set()
     for path, nums in lines.items():
-        args = ["blame", "--porcelain", f"--since={BLAME_SINCE}"]
-        if refined:
-            args.append("-w")
-        for a, b in szz.ranges(nums):
-            args += ["-L", f"{a},{b}"]
-        found |= szz.blamed_commits(git(repo_dir, *args, f"{sha}^", "--", path))
+        rs = szz.ranges(nums)
+        # em lotes: muitos -L numa chamada passam do limite da linha de comando do Windows
+        for i in range(0, len(rs), RANGES_PER_CALL):
+            args = ["blame", "--porcelain", f"--since={BLAME_SINCE}"]
+            if refined:
+                args.append("-w")
+            for a, b in rs[i:i + RANGES_PER_CALL]:
+                args += ["-L", f"{a},{b}"]
+            found |= szz.blamed_commits(git(repo_dir, *args, f"{sha}^", "--", path))
     return found
+
+
+def safe_blame(repo_dir, sha, refined):
+    """blame_fix que devolve None se o git falhar, pra uma correcao nao derrubar a rodada."""
+    try:
+        return blame_fix(repo_dir, sha, refined)
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def fix_sets(cs, issues):
@@ -132,9 +144,13 @@ def run_blame(root, fixes, dates, workers=8):
             jobs.setdefault((r.repo, r.sha, refined), []).append((name, r.issue_date))
     keys = list(jobs)
     with ThreadPoolExecutor(workers) as ex:
-        found = list(ex.map(lambda k: blame_fix(root / k[0], k[1], k[2]), keys))
+        found = list(ex.map(lambda k: safe_blame(root / k[0], k[1], k[2]), keys))
+    failed = sum(f is None for f in found)
+    if failed:
+        print(f"  blame falhou em {failed} de {len(keys)} correções", flush=True)
     out = {name: set() for name in fixes}
     for k, shas in zip(keys, found):
+        shas = shas or set()
         for name, issue_date in jobs[k]:
             if name.startswith("ag") and not np.isnan(issue_date):
                 # o defeito relatado nao pode ter vindo de um commit feito depois do relato
