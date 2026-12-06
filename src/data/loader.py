@@ -44,7 +44,7 @@ def _clean(df, features):
 
 
 def load_split(project, setting="WP", features=FEATURES):
-    """Retorna dict com X_train, y_train, X_test, y_test, ids_test e effort_test.
+    """Retorna dict com X_train, y_train, X_test, y_test, ids_test, effort_test e dates_test.
 
     effort_test = la + ld de cada commit de teste (#25), usado nas metricas de esforco. Vem do
     CSV, entao existe mesmo quando o modelo nao usa essas features.
@@ -66,9 +66,11 @@ def load_split(project, setting="WP", features=FEATURES):
     X_train, y_train, _ = _clean(train, features)
     X_test, y_test, ids_test = _clean(test, features)
     lines, _, _ = _clean(test, ["la", "ld"])
+    # data de cada commit de teste (#55), pro bootstrap por semana
+    dates = pd.to_datetime(test["date"], unit="s", utc=True).dt.tz_localize(None).to_numpy()
     return {"X_train": X_train, "y_train": y_train,
             "X_test": X_test, "y_test": y_test, "ids_test": ids_test,
-            "effort_test": lines.sum(axis=1)}
+            "effort_test": lines.sum(axis=1), "dates_test": dates}
 
 
 def load_timeline(project, features=FEATURES):
