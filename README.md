@@ -58,6 +58,8 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── dashboard.py          # dados e gráficos da página de resultados
 │   ├── simulador.py          # página do simulador de commit
 │   ├── data/loader.py        # leitura dos CSVs, divisão WP, CP e CP cronológico e features de tempo
+│   ├── data/apachejit.py     # leitura do ApacheJIT
+│   ├── data/szz.py           # passos do SZZ (referências, diff e blame)
 │   ├── preprocessing/        # padronização das features
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
@@ -86,6 +88,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── bootstrap.py      # intervalo de confiança da diferença de AUC
 │       ├── apachejit_experiment.py # generalização no ApacheJIT
 │       ├── lapredict_robustness.py # LApredict com commits gigantes
+│       ├── szz_go.py         # rótulos do go com outras versões do SZZ
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -304,6 +307,35 @@ python -m src.evaluation.lapredict_robustness
 ```
 
 Compara o LApredict original com três versões que só mudam a escala do `la` antes da regressão, definidas em `src/models/lapredict_variants.py`: `log(1 + la)`, o `la` limitado ao percentil 99 do treino (teto) e a posição do `la` entre os commits de treino (posto). Roda as quatro no dataset do artigo (WP, CP e CP cronológico), nas janelas de seis meses e no ApacheJIT, conta em quantos casos o coeficiente do `la` sai negativo e compara cada versão com o original e com o LightGBM pelo Wilcoxon com Holm e pelo Cliff's delta (no dataset do artigo, com os 12 pares WP + CP). Também injeta de 1 a 100 commits gigantes sem defeito (100 mil linhas) no treino do WP de cada projeto, para ver a partir de quantos o modelo inverte. Gera `results/metrics/lapredict_robusto.csv`, `results/metrics/lapredict_robusto_testes.csv` e `results/metrics/lapredict_injecao.csv`.
+
+**Rotular o go com outras versões do SZZ** (precisa do dataset, do `gh` com login e dos clones do go):
+
+```bash
+mkdir clones && cd clones
+git clone https://github.com/golang/go.git
+# subrepositórios que já existiam em 2016-2018 (o projeto go do dataset junta todos eles)
+for r in tools build gofrontend net sys crypto text mobile exp image debug perf protobuf arch \
+         oauth2 review playground lint dl term sync time tour vgo; do
+  git clone https://github.com/golang/$r.git
+done
+cd ..
+python -m src.evaluation.szz_go clones --seeds 0 1 2 3 4
+```
+
+Os rótulos do dataset vêm de um SZZ simples, e no go o primeiro passo é fraco. No código dos autores (`get_go_issues`), qualquer `#N` da mensagem com N de 0 a 49.999 conta como correção, sem conferir se a issue é um defeito. O script implementa o SZZ direto com o `git blame`, em `src/data/szz.py`, e gera três rotulagens:
+
+- **B-SZZ com qualquer #N:** imita os autores e serve para validar a implementação.
+- **B-SZZ só com bugs:** só usa commits com `Fixes #N` (a convenção do go para fechar a issue), quando a issue foi fechada como resolvida e não é proposta, pedido de feature, dúvida nem documentação.
+- **SZZ refinado só com bugs:** usa as mesmas correções, com os filtros do AG-SZZ e do SZZ "developer-aware". Ignora mudanças só de espaço, linhas em branco ou só de comentário e arquivos de teste, e descarta candidatos posteriores à abertura da issue.
+
+Correções que mexem em mais de 100 arquivos ficam de fora. O PySZZ não foi usado: o passo do blame é o mesmo em todas as versões, e implementar direto evita as dependências dele e deixa os filtros explícitos e testados.
+
+O projeto go do dataset junta o `golang/go` e os subrepositórios `x/`, que usam o mesmo rastreador de issues. Com os clones, 17.908 dos 19.009 commits do WP do go (94%) são encontrados. Só eles entram, inclusive na rotulagem original, para a comparação ser justa. As issues citadas são buscadas pelo `gh api graphql` e ficam em cache em `data/processed/go_issues.json`, e os rótulos ficam em `data/processed/go_rotulos_szz.csv`. Com os rótulos em cache, rodar de novo só refaz a concordância e os modelos.
+
+O script gera dois arquivos:
+
+- `results/metrics/szz_go_concordancia.csv`: concordância (kappa de Cohen) de cada rotulagem com a original;
+- `results/metrics/szz_go_modelos.csv`: LApredict e LightGBM retreinados com cada rotulagem (WP, busca aleatória com 20 combinações e seeds 0 a 4).
 
 **Abrir o painel** no navegador:
 
