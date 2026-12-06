@@ -12,6 +12,7 @@ from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeries
 
 from src.data.loader import PROJECTS, ROOT, SETTINGS, load_split
 from src.evaluation.metrics import best_threshold, compute_metrics
+from src.models.balance import apply_balance
 from src.models.registry import MODELS, get_model
 from src.models.search import SEARCHES
 
@@ -42,10 +43,12 @@ def tune(model, params, X, y, seed, n_iter, search="random"):
     return clone(model).set_params(**best_params), best_params, best_score
 
 
-def run_one(model_name, project, setting, seed, n_iter=20, search="random"):
+def run_one(model_name, project, setting, seed, n_iter=20, search="random", balance=None):
+    """balance: None (class_weight na busca), nenhum, class_weight ou smote (#49)"""
     features, model, params = get_model(model_name, seed)
     if search == "grid" and params:
         params = MODELS[model_name]["grid"]
+    model, params = apply_balance(model, params, features, balance, seed)
     d = load_split(project, setting, features)
     X, y = d["X_train"], d["y_train"]
     # os 20% finais do treino ficam so pro limiar, a busca nao olha eles

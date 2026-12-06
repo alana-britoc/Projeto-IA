@@ -62,6 +62,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │   ├── models/
 │   │   ├── registry.py        # modelos e espaços de busca de hiperparâmetros
 │   │   ├── search.py          # algoritmo genético e PSO para a busca
+│   │   ├── balance.py         # nenhum tratamento, class_weight ou SMOTE
 │   │   ├── train_simulator.py # treina e calibra o modelo do simulador
 │   │   └── simulator.py       # probabilidade e explicação com SHAP
 │   └── evaluation/
@@ -76,6 +77,7 @@ Com essa ordem, o tamanho do commit pesa muito: revisar do menor para o maior, s
 │       ├── random_split.py   # divisão cronológica × aleatória
 │       ├── learning_curve.py # curva de aprendizado com o histórico completo
 │       ├── search_comparison.py # busca aleatória, grid, AG e PSO com o mesmo orçamento
+│       ├── balance_comparison.py # nenhum tratamento, class_weight e SMOTE
 │       ├── stats.py          # Wilcoxon, Holm e Cliff's delta
 │       └── plots.py          # gráficos da comparação
 ├── models/
@@ -233,6 +235,18 @@ Compara quatro buscas no Random Forest e no LightGBM: a aleatória (`RandomizedS
 
 Os resultados versionados usam as seeds 0 a 4 no LightGBM, com a média das seeds em cada par, e só a seed 0 no Random Forest. Uma seed do Random Forest levou 2h20, e as 5 levariam quase 12 horas.
 
+**Comparar os tratamentos do desbalanceamento** (precisa do dataset):
+
+```bash
+python -m src.evaluation.balance_comparison --seeds 0 1 2 3 4
+```
+
+Compara três opções no LightGBM e no Random Forest: nenhum tratamento, `class_weight="balanced"` e SMOTE, definidas em `src/models/balance.py`. Nos experimentos normais o `class_weight` é uma opção da busca. Aqui ele sai da busca e fica fixo, e o resto é igual ao `run_experiment`: busca aleatória com 20 combinações, limiar nos 20% finais do treino e o mesmo teste, nos 6 projetos, em WP e CP.
+
+O SMOTE fica num `Pipeline` do `imbalanced-learn`, que só gera exemplos no `fit`. Por isso os folds de validação da busca, o limiar e o teste ficam sem exemplos sintéticos, e um teste confere isso. Antes do SMOTE as features passam por log1p e padronização, porque ele usa distância euclidiana e sem isso o `lt` (milhares de linhas) dominaria o `entrophy` (0 a 1). Para as árvores essas transformações não mudam nada. O `fix` é 0/1, então o pipeline usa o `SMOTENC`, que sorteia uma das categorias em vez de gerar valores como 0,37.
+
+A tabela separa os projetos desbalanceados (gerrit 11,9% de commits com defeito, qt 15%, openstack 26% e platform 36,8%) dos equilibrados (go 42,8% e jdt 48,9%). O class_weight e o SMOTE são comparados com nenhum tratamento pelo Wilcoxon com Holm e pelo Cliff's delta, nos 12 pares e só nos 8 pares dos desbalanceados. Os equilibrados têm só 4 pares, e com 4 o Wilcoxon nunca chega a p < 0,05, então eles aparecem só na tabela. Cada rodada é salva assim que termina, e rodar de novo pula o que já existe. Gera `results/metrics/balanceamento_<modelo>.csv`, fora do padrão `experimentos_*.csv` para não entrar como modelo no `compare.py`, `results/metrics/resumo_balanceamento.csv` e `results/metrics/testes_balanceamento.csv`.
+
 **Abrir o painel** no navegador:
 
 ```bash
@@ -311,6 +325,19 @@ Média dos 6 projetos. A reprodução do LApredict chegou à mesma AUC média pu
 **A forma de buscar os hiperparâmetros não muda o resultado:** com o mesmo orçamento de 48 avaliações, nem a grid, nem o algoritmo genético, nem o PSO superam a busca aleatória, no Random Forest ou no LightGBM, na AUC da validação ou na do teste. As médias ficam a menos de 0,004 de AUC da aleatória. O caso mais claro é a grid no LightGBM, que fica abaixo da aleatória na validação nos 12 pares (p = 0,0015 depois do Holm), mas por 0,0017 de mediana, um efeito negligível pelo Cliff's delta (−0,11), e no teste a diferença não é significativa. O PSO no LightGBM ganha da aleatória na validação em 10 dos 12 pares (p = 0,03), também com efeito negligível. O AG e o PSO também não economizam tempo: levam 1,2 vez o tempo da aleatória no LightGBM, e no Random Forest o AG leva 0,8 vez e o PSO 1,1. A grid é a mais lenta no Random Forest (1,5 vez), porque metade da grade tem 500 árvores e metade usa `max_features` 0,5. Como a AUC quase não muda entre as melhores combinações que cada busca encontra, a busca aleatória que o projeto já usa é suficiente.
 
 ![Buscas de hiperparâmetros](results/figures/buscas.png)
+
+**Tratar o desbalanceamento não melhora os modelos:** no LightGBM e no Random Forest, nem o `class_weight` nem o SMOTE superam o modelo sem tratamento, em nenhuma métrica, nem nos 4 projetos desbalanceados (gerrit, qt, openstack e platform). Era de esperar que a AUC e o PR-AUC não mudassem, porque medem a ordenação, mas o F1 e o MCC também não melhoram. O `class_weight` muda o F1 em menos de 0,004 em média, e o SMOTE fica um pouco abaixo de não tratar: −0,008 de F1 e −0,007 de MCC no LightGBM nos desbalanceados, e −0,010 de PR-AUC no Random Forest, que perde nos 8 pares (p = 0,016 depois do Holm, efeito pequeno pelo Cliff's delta, −0,19). A explicação é o limiar. Ele é escolhido nos 20% finais do treino pelo melhor F1, e já compensa o desbalanceamento: sem tratamento o limiar médio do LightGBM é 0,32, e com `class_weight` sobe para 0,52, com o F1 praticamente igual. O SMOTE ainda custa tempo: a busca e o treino levam 3,1 vezes o tempo sem tratamento no LightGBM e 1,8 vez no Random Forest.
+
+| Modelo | Tratamento | AUC desb. | PR-AUC desb. | F1 desb. | MCC desb. | AUC equil. | F1 equil. | MCC equil. |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LightGBM | nenhum | 0,763 | 0,391 | 0,418 | 0,291 | 0,719 | 0,630 | 0,304 |
+| LightGBM | `class_weight` | 0,763 | 0,389 | 0,420 | 0,292 | 0,719 | 0,634 | 0,304 |
+| LightGBM | SMOTE | 0,757 | 0,380 | 0,410 | 0,284 | 0,719 | 0,629 | 0,299 |
+| Random Forest | nenhum | 0,762 | 0,386 | 0,422 | 0,297 | 0,717 | 0,622 | 0,292 |
+| Random Forest | `class_weight` | 0,762 | 0,381 | 0,423 | 0,298 | 0,717 | 0,624 | 0,298 |
+| Random Forest | SMOTE | 0,762 | 0,376 | 0,419 | 0,293 | 0,719 | 0,621 | 0,302 |
+
+Média das seeds 0 a 4 em WP e CP. Desb. = gerrit, qt, openstack e platform (de 11,9% a 36,8% de commits com defeito); equil. = go e jdt (42,8% e 48,9%). Os testes completos estão em `results/metrics/testes_balanceamento.csv`.
 
 As tabelas completas, os testes estatísticos e as limitações estão em [`results/comparacao.md`](results/comparacao.md).
 
